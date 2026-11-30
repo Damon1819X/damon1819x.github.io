@@ -881,7 +881,7 @@ function renderAttr(body){
   body.innerHTML="";
   const pA=battleAttrs();
   const st=document.createElement("div");st.className="sectionTitle";st.textContent="— 人物属性 · 战斗面板 —";body.appendChild(st);
-  const h=document.createElement("div");h.className="hint";h.innerHTML="六维与次级属性均为<b>实时派生值</b>，随境界 / 灵根 / 功法 / 装备 / 灵兽 / 增益变化即时刷新。法力（灵力池）与战斗内状态仅在战斗中生效，战斗外不保留。防御力按乘法叠加，上限 70%。";body.appendChild(h);
+  const h=document.createElement("div");h.className="hint";h.innerHTML="六维与次级属性均为<b>实时派生值</b>，随境界 / 灵根 / 功法 / 装备 / 灵兽 / 增益变化即时刷新。法力（灵力池）与战斗内状态仅在战斗中生效，战斗外不保留。防御力按乘法叠加，上限 70%。<b>秘境词缀</b>为整趟秘境的临时加成，离开秘境后自动消失。";body.appendChild(h);
   const card=function(grid,nm,val,sub){ const d=document.createElement("div");d.style.cssText="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;";d.innerHTML=`<div style="font-size:12px;color:var(--ink-dim)">${nm}</div><div style="font-size:19px;font-weight:700;color:var(--gold);margin:3px 0">${val}</div><div style="font-size:11px;color:var(--ink-dim);line-height:1.4">${sub||""}</div>`;grid.appendChild(d); };
   const grid=document.createElement("div");grid.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px;margin:10px 0;";
   card(grid,"血气（气血上限）",Math.floor(pA.hp)+" / "+pA.hpMax,"⌊100×1.45^境界×(1+气血%)⌋；突破回满");
