@@ -110,10 +110,11 @@ function startExplore(area){
   for(const c in S.collect){ if(S.collect[c]!==undefined){ delete S.collect[c]; logEvent("探索开始，已停止挂机采集",'sys'); break; } }
   expTab="explore";
   if(!S.exp){
-    S.exp={area, floor:1, map:genExpMap(1,area), loot:[], over:false, pos:{q:0,r:0}};
+    S.exp={area, floor:1, map:genExpMap(1,area), loot:[], over:false, pos:{q:0,r:0}, affixes:{}, affixDone:0};
     logEvent("踏入「"+EXP_AREAS[area].nm+"」（"+areaDifficulty(area).lv+"），秘境探险开始",'sys');
   }
   renderExpPanel(); $("expOverlay").classList.add("show");
+  if(S.exp&&!S.exp.over){ try{ showAffixPick(S.exp.floor||1); }catch(e){} } // v32.5 每进入一层三选一词缀
 }
 function expLootToBag(){
   if(!S.exp) return;
@@ -168,6 +169,8 @@ function resumeExploreIfAny(){
   expTab="explore";
   renderExpPanel();
   $("expOverlay").classList.add("show");
+  if(!e.affixes) e.affixes={};
+  try{ showAffixPick(e.floor||1); }catch(err){} // 若该层词缀尚未结算，恢复后补选
   logEvent("已恢复未结束的探索「"+EXP_AREAS[e.area].nm+"」（可继续深入或撤出）",'sys');
   banner("已恢复上次未结束的探索，可继续或撤出");
 }
@@ -310,7 +313,8 @@ function renderExpPanel(){
   if(expTab==="loot"){ tabE.classList.remove("active"); tabL.classList.add("active"); viewE.style.display="none"; viewL.style.display="block"; renderExpLoot(); return; }
   tabE.classList.add("active"); tabL.classList.remove("active"); viewE.style.display="block"; viewL.style.display="none";
   const pct=Math.max(0,Math.round(S.hp/S.hpMax*100));
-  $("expInfo").textContent="气血 "+Math.floor(S.hp)+"/"+S.hpMax+"（"+pct+"%） · 战力 "+playerPower()+" · 已获 "+exp.loot.length+" 件";
+  const afN=(typeof affixChips==="function")?affixChips():[];
+  $("expInfo").textContent="气血 "+Math.floor(S.hp)+"/"+S.hpMax+"（"+pct+"%） · 战力 "+playerPower()+" · 已获 "+exp.loot.length+" 件"+(afN.length?(" · 词缀 "+afN.length+" 条"):"");
   $("expLegend").textContent="图例：🧍 起点 · 🦶 已探索 · ❓ 迷雾 · ⚔️ 妖兽 · ☠️ 机关 · 🌿 材料 · 💎 灵石 · 💊 丹药 · 🧧 符箓 · ⬇️ 下层入口 · 👹 BOSS · 🚪 出口";
   const svg=$("expSvg"); svg.innerHTML="";
   const R=expMapR(exp.floor), size=Math.floor(140/(R+1)), ox=280, oy=250;
