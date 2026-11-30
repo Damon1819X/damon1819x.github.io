@@ -183,8 +183,9 @@ function buyPetItem(kind){
 /* 秘境 BOSS 掉落兽诀：灵/玄 按区域 1%~4%，天诀 0.1%~0.8% */
 function maybeDropBook(area, floor){
   const conf={dt:[1.0,0.1],yl:[2.0,0.3],sg:[3.0,0.5],kj:[4.0,0.8]}[area]||[1.0,0.1];
-  const isTian=Math.random()*100<conf[1];
-  if(!isTian && Math.random()*100>=conf[0]) return false;
+  const lk=1+(typeof affixStats==="function"?affixStats().luckP:0); // 天缘·珍：稀有掉落率 +5%/层
+  const isTian=Math.random()*100<conf[1]*lk;
+  if(!isTian && Math.random()*100>=conf[0]*lk) return false;
   const pool=PET_SKILLS.filter(s=>isTian ? s.tier==="天" : (s.tier==="玄"||s.tier==="灵"));
   if(!pool.length) return false;
   const s=pool[Math.floor(Math.random()*pool.length)];
@@ -278,7 +279,8 @@ function maybeDropEgg(area, floor){
   /* 新手保底（3.3）：筑基后首场战斗胜利必得木灵蛋 */
   if(!S.petGuide){ S.petGuide=true; addEgg("eg1"); logEvent("首战告捷！获得新手引导蛋「木灵蛋」×1",'sys'); banner("获得木灵蛋"); save(); return; }
   const base={dt:2.0,yl:3.5,sg:5.0,kj:6.5}[area]||2.0;
-  const rate=Math.min(20, base+floor*0.15+petSkillSum("egg"));
+  const lk=(typeof affixStats==="function"?affixStats().luckP*100:0);
+  const rate=Math.min(20, base+floor*0.15+petSkillSum("egg")+lk);
   if(Math.random()*100>=rate) return;
   const dist={dt:[[1,40],[2,30],[3,20],[4,10]],yl:[[2,25],[3,25],[4,20],[5,20],[6,10]],sg:[[4,15],[5,20],[6,20],[7,20],[8,15],[9,10]],kj:[[6,10],[7,15],[8,20],[9,25],[10,30]]}[area]||[[1,100]];
   let rr=Math.random()*100, pick=dist[0][0];
