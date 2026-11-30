@@ -117,42 +117,45 @@ function battleAttrs(){
   const g=GONGFAS.find(x=>x.id===S.activeGong)||GONGFAS[0];
   const root=S.root||null;
   const power=playerPower();
-  const atk=Math.floor(power/4);
-  const hpMax=S.hpMax, hp=Math.min(S.hp||hpMax,hpMax);
+  const af=affixStats(); // v32.5 秘境词缀（整趟秘境有效，离开秘境自动清空）
+  const atk=Math.floor(power/4*(1+af.atkP));
+  const hpMax=Math.floor(S.hpMax*(1+af.hpP)), hp=Math.min(S.hp||hpMax,hpMax);
   const bp=GONG_BP[g.id]||{};
   const mutE=root&&root.type==="mut"?root.id:null;
   const allUp=bp.allUp||0;
   // 速度 = 100 + 境界×15 + 装备速度词条；鸿蒙全属性 ×1.10；变异风 ×(1+extra.bs)（v30.3 数据驱动）
-  let speed=Math.floor((100+(S.realm||0)*15+eqSubSum("spd"))*(1+allUp));
+  let speed=Math.floor((100+(S.realm||0)*15+eqSubSum("spd"))*(1+allUp))+af.speedAdd;
   if(mutE==="mut-wind") speed=Math.floor(speed*(1+(root.extra&&root.extra.bs?root.extra.bs:0.15)));
-  // 命中：基础 95% + 装备命中词条，上限 100%
-  const hit=Math.min(1,0.95+eqSubSum("hit")/100);
+  // 命中：基础 95% + 装备命中词条 + 词缀，上限 100%
+  const hit=Math.min(1,0.95+eqSubSum("hit")/100+af.hitP);
   // 闪避：基础 0% + 变异风 10% + 装备闪避词条，上限 60%
   const dodge=Math.min(0.60,(mutE==="mut-wind"?0.10:0)+eqSubSum("dodge")/100);
   // 暴击率：基础 5% + 会心（升级/符箓/装备/灵兽）+ 功法 + 变异雷，上限 75%（3.3）
-  const crit=Math.min(0.75,0.05+critChance()+(bp.crit||0)+(mutE==="mut-thun"?0.20:0));
+  const crit=Math.min(0.75,0.05+critChance()+(bp.crit||0)+(mutE==="mut-thun"?0.20:0)+af.critP);
   // 暴击伤害：基础 ×1.5 + 功法 + 暴伤词条 + 变异雷（×1.7）
   const critDmg=1.5+(bp.critDmg||0)+eqSubSum("critDmg")/100+(mutE==="mut-thun"?0.20:0);
   // 法力（灵力池）= 功法池 × 装备灵力池词条 × 鸿蒙全属性；每回合回灵 = ⌊池 × 回灵率⌋
-  let pool=Math.floor((g.pool||50)*(1+eqSubSum("pool")/100)*(1+allUp));
+  let pool=Math.floor((g.pool||50)*(1+eqSubSum("pool")/100)*(1+allUp)*(1+af.poolP));
   let regain=g.regain||0.10;
   if(bp.regainExtra) regain+=bp.regainExtra;
   regain+=allUp;
+  regain*=(1+af.regainP); // 灵机·转：回合回灵按比例提升
   // 防御力（减伤）：总减伤 = 1 − ∏(1−单项)，上限 70%（3.3 乘法叠加）
   let dmgRed=1;
   dmgRed*=1-eqSum("dmgR")/100;
   dmgRed*=1-petSum("dmgR")/100;
   dmgRed*=1-(bp.dmgRed||0);
   dmgRed*=1-allUp;
+  dmgRed*=1-af.dmgRedP; // 体魄·坚
   if(mutE==="mut-yin") dmgRed*=1-0.10;
   dmgRed=Math.min(0.70,1-dmgRed);
   // 五行抗性（4 章）：装备副属性五行抗性词条汇总，被克伤害 ×0.8×(1−对应抗性)
   const res={}; RES_ELMS.forEach(e=>res[e]=Math.min(0.50,eqResSum(e)/100));
-  let allPow=1+(bp.allPow||0); let kezhiPow=1+(bp.kezhiPow||0);
+  let allPow=1+(bp.allPow||0); let kezhiPow=1+(bp.kezhiPow||0)+af.kezhiP; // 剑意·穿：五行克制加成
   if(mutE==="mut-yin") allPow+=0.20;
   if(mutE==="mut-ven"){ /* 毒系持续伤害强化 */ }
   const elemPow={}; Object.keys(bp.elemPow||{}).forEach(k=>elemPow[k]=bp.elemPow[k]);
-  return {atk,hp,hpMax,speed,hit,dodge,crit,pool,regain,dmgRed,allPow,kezhiPow,critDmg,elemPow,res,shenCd:(bp.shenCd||0),costRed:1-(bp.costRed||0),first:(bp.first||0),hpRegen:(bp.hpRegen||0),mutE,g,rootElems:rootSpellElems(root),elems:rootSpellElems(root),poisonPow:(mutE==="mut-ven"?1.10:1),ccPow:(mutE==="mut-ice"?1.10:1)};
+  return {atk,hp,hpMax,speed,hit,dodge,crit,pool,regain,dmgRed,allPow,kezhiPow,critDmg,elemPow,res,shenCd:(bp.shenCd||0)+af.cdCut,costRed:Math.max(0.4,(1-(bp.costRed||0))*(1-af.costDownP)),first:(bp.first||0),hpRegen:(bp.hpRegen||0)+af.hpRegenP,mutE,g,rootElems:rootSpellElems(root),elems:rootSpellElems(root),poisonPow:(mutE==="mut-ven"?1.10:1),ccPow:(mutE==="mut-ice"?1.10:1),affix:af};
 }
 /* 敌方模板（8.1）：强度复用 enemyPower，气血=强度×0.8，敌攻=强度/9，减伤按层段
    平衡验收：同战力玩家（筑基·三灵根 战力174）打洞天普通怪，20 种子全胜且回合结束保留 ≥60% 气血 */
@@ -188,17 +191,69 @@ function enemyElement(area,kind){
   if(kind!=="fight"&&Math.random()<0.5){ const o=WX.filter(w=>!elems.includes(w)); if(o.length) elems.push(o[Math.floor(Math.random()*o.length)]); }
   return elems;
 }
-function enemyTemplate(floor,area,kind){
-  const power=enemyPower(floor,area,kind==="boss");
+function enemyTemplate(floor,area,kind,o){
+  o=o||{};
+  const scale=o.scale===undefined?1:o.scale;
+  const atkScale=o.atkScale===undefined?1:o.atkScale;
+  const up=affixStats().enemyUpP; // 险中·求：敌人强度 +12%/层
+  const power=Math.max(1,Math.floor(enemyPower(floor,area,kind==="boss")*scale*(1+up)));
   const hp=Math.max(1,Math.floor(power*0.8));
-  const atk=Math.max(1,Math.floor(power/9));
+  const atk=Math.max(1,Math.floor(power/9*atkScale));
   const dmgRed=kind==="fight"?0.05:kind==="elite"?0.12:0.20;
   const speed=Math.floor(80+power/90);
-  const skillChance=kind==="boss"?0.55:kind==="elite"?0.45:0.35;
+  const skillChance=(kind==="boss"?0.55:kind==="elite"?0.45:0.35)*(o.minion?0.75:1);
   return {power,hp,hpMax:hp,atk,dmgRed,speed,elems:enemyElement(area,kind),kind,skills:enemySpells(area,kind),skillChance};
+}
+/* v32.3 多敌遭遇（真群攻前置）：普通格 30% 成群（2 只 18% / 3 只 12%），精英格必带 1 只小妖，BOSS 单挑。
+   群体成员单体强度降低、群体总气血提高、总输出略降，使「单体法术」与「全体法术」形成取舍：
+   2 只：每只强度 0.62、敌攻 ×0.75 → 总血 1.24×，总攻 0.93×
+   3 只：每只强度 0.50、敌攻 ×0.72 → 总血 1.50×，总攻 1.08×
+   精英+小妖：小妖强度 0.40、敌攻 ×0.60 → 总血 1.40×，总攻 1.12× */
+function enemyGroup(floor,area,kind){
+  let mem;
+  if(kind==="fight"){
+    const r=Math.random();
+    if(r<0.12) mem=[{scale:0.50,atkScale:0.72},{scale:0.50,atkScale:0.72},{scale:0.50,atkScale:0.72}];
+    else if(r<0.30) mem=[{scale:0.62,atkScale:0.75},{scale:0.62,atkScale:0.75}];
+    else mem=[{scale:1,atkScale:1}];
+  } else if(kind==="elite"){
+    mem=[{scale:1,atkScale:1},{scale:0.40,atkScale:0.60,minion:true}];
+  } else mem=[{scale:1,atkScale:1}];
+  return mem.map((m,i)=>{
+    const e=enemyTemplate(floor,area,kind,m);
+    e.minion=!!m.minion;
+    if(mem.length>1) e.tag=(i===0?(kind==="elite"?"精英":"首领"):("小妖"+(i+1)));
+    else e.tag="";
+    return e;
+  });
 }
 /* ---------- 战斗引擎 ---------- */
 let BATTLE=null;
+/* ---- v32.3 多敌：一个战场可含 1-3 个敌人，BATTLE.enemy 始终指向当前目标（兼容旧逻辑） ---- */
+function bAlive(){ const b=BATTLE; if(!b) return [];
+  if(b.enemies&&b.enemies.length) return b.enemies.filter(e=>e.hp>0);
+  return (b.enemy&&b.enemy.hp>0)?[b.enemy]:[]; }
+function bSetTarget(i){
+  const b=BATTLE; if(!b||!b.enemies) return;
+  const t=b.enemies[i]; if(!t) return;
+  if(t.hp<=0){ banner("该目标已倒下，请选择其他敌人"); return; }
+  b.targetIdx=i; b.enemy=t; renderBattleUI();
+}
+function bSyncTarget(){ // 当前目标阵亡/越界时自动顺延到下一个存活者
+  const b=BATTLE; if(!b) return;
+  if(!b.enemies||!b.enemies.length){ if(b.enemy) b.enemies=[b.enemy]; return; }
+  const cur=b.enemies[b.targetIdx];
+  if(!cur||cur.hp<=0){ const i=b.enemies.findIndex(e=>e.hp>0); if(i>=0) b.targetIdx=i; }
+  b.enemy=b.enemies[b.targetIdx]||b.enemies[0];
+}
+function bTag(e){ // 战斗日志中的称呼：单敌沿用“敌方”，多敌按“敌方首领/小妖2…”区分
+  const b=BATTLE;
+  if(!b||!b.enemies||b.enemies.length<2) return "敌方";
+  return "敌方"+(e&&e.tag?e.tag:""); }
+function bEnemySel(u){ // 动画选择器：多敌各有独立立绘节点 battleEnemy0..2
+  const b=BATTLE; let i=(u&&typeof u.eid==="number")?u.eid:-1;
+  if(i<0&&b&&b.enemies) i=b.enemies.indexOf(u);
+  return "battleEnemy"+(i<0?0:i); }
 function bLog(m){ if(BATTLE) BATTLE.roundLog.push(m); }
 function buffAdd(u,k,v,t,srcAtk){
   if(!u.buffs) u.buffs={};
@@ -243,6 +298,7 @@ function bAtkMult(u){
 /* 伤害结算（4.5/6.2）：命中 → 功法威力/克制/五行抗性/暴击/减伤 */
 function battleDamage(att,def,opts){
   opts=opts||{};
+  const paff=(BATTLE&&att===BATTLE.player&&BAT_AFFIX)?BAT_AFFIX:null; // 玩家侧词缀
   const hits=opts.hits||1; let total=0,landed=0,crits=0;
   for(let i=0;i<hits;i++){
     // 闪避叠加身法类增益后仍受上限 60% 约束（4.2）
@@ -262,10 +318,16 @@ function battleDamage(att,def,opts){
         if(k===0.8&&def.res&&def.res[opts.elem]) d*=1-def.res[opts.elem]; // 五行抗性：受被克伤害再减免（4 章）
       }
       d*=bAtkMult(att);
+      if(paff){ // 灵机·威（法术）/ 群战·荡（全体，含全体神通）/ 孤锋·专（单体法术）
+        if(opts.isSpell) d*=1+paff.spellP;
+        if(opts.aoe) d*=1+paff.aoeP;
+        else if(opts.isSpell) d*=1+paff.stP;
+      }
       if(opts.isSpell&&att.nextPower>0) d*=1+(att.nextPower/100);
       if(att.nextDmg>0) d*=1+(att.nextDmg/100);
       if(Math.random()<(att.crit||0)){ crits++; d*=att.critDmg||1.5; }
-      d*=(1-bEffDmgRed(def));
+      const red=Math.max(0,bEffDmgRed(def)-(paff?paff.pierceP:0)); // 剑意·破：无视目标减伤
+      d*=(1-red);
       total+=d;
     }
   }
@@ -290,8 +352,8 @@ function applySpellEffects(caster,targets,spell,opts){
           case "pierce": buffAdd(t,"pierce",e.v,e.t); break;
           case "slow": buffAdd(t,"slow",e.v,e.t); break;
           case "bind": buffAdd(t,"bind",e.v,e.t); break;
-          case "freeze": buffAdd(t,"freeze",0,1); break;
-          case "stun": buffAdd(t,"stun",0,1); break;
+          case "freeze": if(BATTLE&&t===BATTLE.player&&BAT_AFFIX&&BAT_AFFIX.ccResistP>0&&Math.random()<BAT_AFFIX.ccResistP){ bLog("「道心·稳」抵抗了冰冻"); break; } buffAdd(t,"freeze",0,1); break;
+          case "stun": if(BATTLE&&t===BATTLE.player&&BAT_AFFIX&&BAT_AFFIX.ccResistP>0&&Math.random()<BAT_AFFIX.ccResistP){ bLog("「道心·稳」抵抗了眩晕"); break; } buffAdd(t,"stun",0,1); break;
           case "burn": buffAdd(t,"burn",e.v,e.t, caster.atk); break;
           case "poison": buffAdd(t,"poison",e.v,e.t); break;
           case "atkDown": buffAdd(t,"atkDown",e.v,e.t); break;
@@ -322,28 +384,43 @@ function applySpellEffects(caster,targets,spell,opts){
 }
 /* 单次行动：施加伤害并附带特效 */
 function battleStrike(att,def,opts){
+  const paff=(BATTLE&&att===BATTLE.player&&BAT_AFFIX)?BAT_AFFIX:null;
   const r=battleDamage(att,def,opts);
   let absorbedTotal=r.total;
   if(r.total>0) absorbedTotal=dealDirect(def,r.total,att);
   // 吸血
   const ls=(att.buffs&&att.buffs.lifesteal&&att.buffs.lifesteal.t>0)?att.buffs.lifesteal.v/100:(opts.lifesteal||0);
-  if(ls>0&&absorbedTotal>0){ att.hp=Math.min(att.hpMax,att.hp+Math.floor(absorbedTotal*ls)); }
+  const afls=(paff&&att===BATTLE.player)?paff.lifestealP:0; // 血契·噬
+  if((ls+afls)>0&&absorbedTotal>0){ att.hp=Math.min(att.hpMax,att.hp+Math.floor(absorbedTotal*(ls+afls))); }
   if(opts.eff){
     // 反击/反噬类特效施加给施法者自身（荆棘反噬等）；其余（减速/灼烧/束缚…）施加给被打目标
     const selfEff=opts.eff.filter(e=>e.k==="reflectHit"||e.k==="reflect");
     const tgtEff=opts.eff.filter(e=>e.k!=="reflectHit"&&e.k!=="reflect");
-    if(selfEff.length) applySpellEffects(att,[att],{eff:selfEff},opts);
+    if(selfEff.length&&!opts.noSelf) applySpellEffects(att,[att],{eff:selfEff},opts);
     if(tgtEff.length) applySpellEffects(att,[def],{eff:tgtEff},opts);
   }
-  if(opts.isSpell&&att.nextPower>0) att.nextPower=0; // 下次法术威力：施放后消耗
-  if(att.nextDmg>0) att.nextDmg=0;                    // 下回合伤害增幅：本次命中后消耗
-  if(r.total>0) bLog((opts.label||"攻击")+"命中，造成 "+r.total+" 伤害"+(r.crits?"（暴击）":""));
+  // 术系词缀：命中时附加灼烧/中毒/冰冻/减速/眩晕（仅玩家打敌人）
+  if(paff&&def!==BATTLE.player&&r.landed>0){
+    const ex=[];
+    if(paff.burnV>0) ex.push({k:"burn",v:paff.burnV,t:2});
+    if(paff.poisonV>0) ex.push({k:"poison",v:paff.poisonV,t:3});
+    if(paff.freezeC>0) ex.push({k:"freeze",ch:paff.freezeC});
+    if(paff.slowV>0) ex.push({k:"slow",v:paff.slowV,t:2});
+    if(paff.stunC>0) ex.push({k:"stun",ch:paff.stunC});
+    if(ex.length) applySpellEffects(att,[def],{eff:ex},opts);
+  }
+  if(opts.isSpell&&att.nextPower>0&&!opts.aoe) att.nextPower=0; // 下次法术威力：施放后消耗（群体结算在施法循环末尾统一清空）
+  if(att.nextDmg>0&&!opts.aoe) att.nextDmg=0;                    // 下回合伤害增幅：本次命中后消耗
+  if(r.total>0){
+    const tgt=(BATTLE&&BATTLE.enemies&&BATTLE.enemies.length>1&&def.tag)?("→"+def.tag):"";
+    bLog((opts.label||"攻击")+tgt+"命中，造成 "+r.total+" 伤害"+(r.crits?"（暴击）":""));
+  }
   else if(opts.missLabel) bLog(opts.missLabel);
   // 战斗动画：交火光束 / 受击闪光 / 伤害飘字 / 暴击 / 五行克光（纯视觉）
   if(r.total>0){
     try{
-      const fromSel=(BATTLE&&att===BATTLE.player)?"battlePlayer":"battleEnemy";
-      const ts=(BATTLE&&def===BATTLE.enemy)?"battleEnemy":"battlePlayer";
+      const fromSel=(BATTLE&&att===BATTLE.player)?"battlePlayer":bEnemySel(att);
+      const ts=(BATTLE&&def===BATTLE.player)?"battlePlayer":bEnemySel(def);
       const isCrit=r.crits>0;
       fxBeam(fromSel,ts,opts.elem?ELEM_COLOR[opts.elem]:"#ffd95e");
       fxHit(ts,isCrit);
@@ -369,35 +446,46 @@ function setCd(u,id,n){ u.cd=u.cd||{}; u.cd[id]=n; }
 function nextOrder(){
   const b=BATTLE;
   const ps=b.player.nextFirst>0?9999:bEffSpeed(b.player);
-  const es=bEffSpeed(b.enemy);
+  const es=bAlive().reduce((m,e)=>Math.max(m,bEffSpeed(e)),0);
   return ps>=es?"player":"enemy";
 }
 function bEndCheck(){
   const b=BATTLE;
   // v31.19 兜底：hp 若被异常数值污染（NaN/Infinity），`hp<=0` 恒为 false 会导致战斗永不结束
-  if(!Number.isFinite(b.enemy.hp)) b.enemy.hp=0;
+  const list=(b.enemies&&b.enemies.length)?b.enemies:[b.enemy];
+  list.forEach(e=>{ if(!Number.isFinite(e.hp)) e.hp=0; });
   if(!Number.isFinite(b.player.hp)) b.player.hp=0;
-  if(b.enemy.hp<=0){ finishBattle("win"); return true; }
-  if(b.player.hp<=0){ finishBattle("lose"); return true; }
+  bSyncTarget();
+  if(bAlive().length===0){ finishBattle("win"); return true; } // v32.3 全部敌人倒下才算胜利
+  if(b.player.hp<=0){
+    if(b.player.lastStand>0){ // 体魄·韧：致死保留 1 血（每 2 层 +1 次，每场重置）
+      b.player.lastStand--; b.player.hp=1;
+      bLog("「体魄·韧」护住心脉，保留 1 点气血（剩余 "+b.player.lastStand+" 次）");
+      return false;
+    }
+    finishBattle("lose"); return true;
+  }
   return false;
 }
 /* 玩家行动 */
 function battleUse(kind,id){
   const b=BATTLE; if(!b||b.over||b.phase!=="play") return;
   b.phase="resolving";
+  bSyncTarget();
   // 逃跑
   if(kind==="flee"){
-    const rate=Math.max(0.05,Math.min(0.90,0.50+(b.player.speed-b.enemy.speed)*0.001));
+    const eSpeed=bAlive().reduce((m,e)=>Math.max(m,e.speed),0);
+    const rate=Math.max(0.05,Math.min(0.90,0.50+(b.player.speed-eSpeed)*0.001));
     if(Math.random()<rate){ finishBattle("flee"); return; }
     bLog("逃跑失败！敌方追加一次行动");
-    battleEnemyAct();
+    battleEnemyAct(true);
     if(b.over) return;
     bEndRound(); renderBattleUI(); return;
   }
   // 防御
   if(kind==="def"){ b.player.defending=true; const half=Math.floor((b.player.pool*b.player.regain)/2); b.player.spirit=Math.min(b.player.pool,b.player.spirit+half); bLog("玩家防御（本回合减伤50%且回灵加半 +"+half+"）"); }
-  // 普攻
-  else if(kind==="atk"){ battleStrike(b.player,b.enemy,{mult:1,label:"普攻"}); }
+  // 普攻（打当前选中的单个敌人）
+  else if(kind==="atk"){ const ex=(BAT_AFFIX&&BAT_AFFIX.extraHits)||0; battleStrike(b.player,b.enemy,{mult:1,hits:1+ex,label:ex?"普攻（剑意·连）":"普攻"}); }
   // 法术 / 身法
   else if(kind==="spell"||kind==="shen"){
     const s=(kind==="spell"?b.spells:b.shens).find(x=>x.id===id); if(!s) return;
@@ -414,8 +502,15 @@ function battleUse(kind,id){
     } else if(s.target==="self"){ // 法术（自施型）：如持续回血，作用于自身
       applySpellEffects(b.player,[b.player],s,{});
       bLog("施展法术「"+s.name+"」");
-    } else { // 伤害法术：命中并附加特效
-      battleStrike(b.player,b.enemy,{mult:s.mult,hits:s.hits,elem:s.elem,hitB:s.hitB,guaranteed:s.guaranteed,eff:s.eff,isSpell:true,lifesteal:s.lifesteal,label:"「"+s.name+"」"});
+    } else { // 伤害法术：单体打当前目标；target:"all" 命中全部存活敌人
+      if(s.target==="all"){
+        const tg=bAlive();
+        tg.forEach((t,i)=>battleStrike(b.player,t,{mult:s.mult,hits:s.hits,elem:s.elem,hitB:s.hitB,guaranteed:s.guaranteed,eff:s.eff,isSpell:true,lifesteal:s.lifesteal,aoe:true,noSelf:i>0,label:"「"+s.name+"」"}));
+        if(tg.length){ b.player.nextPower=0; b.player.nextDmg=0; }
+        bLog("「"+s.name+"」笼罩全场（"+tg.length+" 个目标）");
+      } else {
+        battleStrike(b.player,b.enemy,{mult:s.mult,hits:s.hits,elem:s.elem,hitB:s.hitB,guaranteed:s.guaranteed,eff:s.eff,isSpell:true,lifesteal:s.lifesteal,label:"「"+s.name+"」"});
+      }
     }
   }
   // 神通
@@ -425,7 +520,13 @@ function battleUse(kind,id){
     if(cdLeft(b.player,id)>0){ bLog("神通冷却中"); b.phase="play"; renderBattleUI(); return; }
     b.player.spirit-=bs.cost; setCd(b.player,id,bs.cd);
     bcast("player",sh.name,bs.elem,SPELL_IMG[sh.id]);
-    if(bs.kind==="dmg"){ const tgt=bs.target==="all"?[b.enemy]:[b.enemy]; battleStrike(b.player,b.enemy,{mult:bs.mult,elem:bs.elem,eff:bs.eff,label:"神通「"+sh.name+"」"}); }
+    if(bs.kind==="dmg"){
+      if(bs.target==="all"){
+        const tg=bAlive();
+        tg.forEach((t,i)=>battleStrike(b.player,t,{mult:bs.mult,elem:bs.elem,eff:bs.eff,aoe:true,noSelf:i>0,label:"神通「"+sh.name+"」"}));
+        bLog("神通「"+sh.name+"」笼罩全场（"+tg.length+" 个目标）");
+      } else battleStrike(b.player,b.enemy,{mult:bs.mult,elem:bs.elem,eff:bs.eff,label:"神通「"+sh.name+"」"});
+    }
     else if(bs.kind==="heal"){ const h=Math.floor(b.player.hpMax*(bs.v/100)); b.player.hp=Math.min(b.player.hpMax,b.player.hp+h); bLog("神通「"+sh.name+"」恢复气血 "+h); }
     else if(bs.kind==="buff"){ applySpellEffects(b.player,[b.player],{eff:bs.eff},{}); bLog("施放神通「"+sh.name+"」"); }
   }
@@ -439,15 +540,27 @@ function battleUse(kind,id){
 /* 敌方 AI（3.4）：优先伤害；气血<40%概率强化/回血；被克制明显且多属性换属性；
    v30.7 敌人按区域元素池持有 2-3 个元素法术，概率出手（复用 battleStrike/applySpellEffects，
    使玩家减伤 / 五行抗性 / 闪避 / 控制对敌方技能生效） */
-function battleEnemyAct(){
-  const b=BATTLE; if(b.over) return;
-  if(b.enemy.buffs&&b.enemy.buffs.freeze&&b.enemy.buffs.freeze.t>0){ bLog("敌方被冰冻，跳过行动"); return; }
-  if(b.enemy.buffs&&b.enemy.buffs.stun&&b.enemy.buffs.stun.t>0){ bLog("敌方被眩晕，跳过行动"); return; }
-  const e=b.enemy,p=b.player;
+function battleEnemyAct(onceOnly){
+  const b=BATTLE; if(!b||b.over) return;
+  const alive=bAlive(); if(!alive.length) return;
+  // 逃跑失败的“追加一次行动”只由当前目标出手（onceOnly），正常回合则全体存活敌人依次行动
+  const actors=onceOnly?[ (b.enemy&&b.enemy.hp>0)?b.enemy:alive[0] ]:alive;
+  actors.forEach(e=>{
+    if(b.over||e.hp<=0) return;
+    enemyActOne(e);
+    bEndCheck();
+  });
+}
+function enemyActOne(e){
+  const b=BATTLE; if(!b||b.over||e.hp<=0) return;
+  const nm=bTag(e);
+  if(e.buffs&&e.buffs.freeze&&e.buffs.freeze.t>0){ bLog(nm+"被冰冻，跳过行动"); return; }
+  if(e.buffs&&e.buffs.stun&&e.buffs.stun.t>0){ bLog(nm+"被眩晕，跳过行动"); return; }
+  const p=b.player;
   const r=Math.random();
   if(b.turn<=15&&e.hp<e.hpMax*0.4){
-    if(r<0.25){ const h=Math.floor(e.hpMax*0.20); e.hp=Math.min(e.hpMax,e.hp+h); bLog("敌方施展回气，恢复气血 "+h); }
-    else if(r<0.45){ buffAdd(e,"atkUp",30,2); bLog("敌方运功蓄势，攻击提升30%"); }
+    if(r<0.25){ const h=Math.floor(e.hpMax*0.20); e.hp=Math.min(e.hpMax,e.hp+h); bLog(nm+"施展回气，恢复气血 "+h); }
+    else if(r<0.45){ buffAdd(e,"atkUp",30,2); bLog(nm+"运功蓄势，攻击提升30%"); }
   }
   // 技能出手：非冷却技能中随机施放（概率 skillChance）
   const usable=(e.skills||[]).filter(s=>cdLeft(e,s.id)===0);
@@ -457,32 +570,35 @@ function battleEnemyAct(){
     if(s.type==="shen"){
       const tg=(s.target==="enemy")?[p]:[e]; // 敌方身法：target enemy→对玩家，self→加自身
       applySpellEffects(e,tg,s,{});
-      bLog("敌方施展身法「"+s.name+"」");
+      bLog(nm+"施展身法「"+s.name+"」");
     } else { // 伤害法术：打玩家，控制/破甲特效命中后附加
       bcast("enemy",s.name,s.elem,SPELL_IMG[s.id]);
-      battleStrike(e,p,{mult:s.mult,hits:s.hits,elem:s.elem,hitB:s.hitB,guaranteed:s.guaranteed,eff:s.eff,isSpell:true,label:"敌方「"+s.name+"」"});
+      battleStrike(e,p,{mult:s.mult,hits:s.hits,elem:s.elem,hitB:s.hitB,guaranteed:s.guaranteed,eff:s.eff,isSpell:true,label:nm+"「"+s.name+"」"});
     }
     if(s.cd>0) setCd(e,s.id,s.cd);
     cast=true;
   }
-  if(!cast) battleStrike(e,p,{mult:1.0,label:"敌方攻击",elem:e.elems[0]}); // 敌方普攻（以主属性元素结算，使五行克制/抗性生效）
-  bEndCheck();
+  if(!cast) battleStrike(e,p,{mult:1.0,label:nm+"攻击",elem:e.elems[0]}); // 敌方普攻（以主属性元素结算，使五行克制/抗性生效）
 }
 /* 回合末：持续伤害结算 + 进入下一回合（回灵/状态递减/冷却） */
 function bEndRound(){
   const b=BATTLE; if(b.over) return;
-  // 灼烧 / 中毒（对双方）
-  [["player",b.player],["enemy",b.enemy]].forEach(([k,u])=>{
-    if(u.buffs&&u.buffs.burn&&u.buffs.burn.t>0){ const d=Math.floor((u.buffs.burn.srcAtk||b.player.atk)*u.buffs.burn.v); const dd=dealDirect(u,d,null); if(dd>0)bLog((k==="player"?"玩家":"敌方")+"受灼烧伤害 "+dd); }
-    if(u.buffs&&u.buffs.poison&&u.buffs.poison.t>0){ const d=Math.floor(u.hpMax*(u.buffs.poison.v/100)); const dd=dealDirect(u,d,null); if(dd>0)bLog((k==="player"?"玩家":"敌方")+"受中毒伤害 "+dd); }
-    if(u.buffs&&u.buffs.regen&&u.buffs.regen.t>0){ const amt=Math.min(u.buffs.regen.v,(u.buffs.regen.left||u.buffs.regen.v)); if(amt>0){ u.hp=Math.min(u.hpMax,u.hp+amt); u.buffs.regen.left=(u.buffs.regen.left||u.buffs.regen.v)-amt; bLog((k==="player"?"玩家":"敌方")+"气血缓缓恢复 "+amt); } }
+  // 灼烧 / 中毒 / 持续回血（玩家 + 全部存活敌人）
+  const units=[["player",b.player]].concat(((b.enemies&&b.enemies.length)?b.enemies:[b.enemy]).map(e=>[bTag(e),e]));
+  units.forEach(([k,u])=>{
+    if(!u||u.hp<=0) return;
+    if(u.buffs&&u.buffs.burn&&u.buffs.burn.t>0){ const d=Math.floor((u.buffs.burn.srcAtk||b.player.atk)*u.buffs.burn.v); const dd=dealDirect(u,d,null); if(dd>0)bLog((k==="player"?"玩家":k)+"受灼烧伤害 "+dd); }
+    if(u.buffs&&u.buffs.poison&&u.buffs.poison.t>0){ const d=Math.floor(u.hpMax*(u.buffs.poison.v/100)); const dd=dealDirect(u,d,null); if(dd>0)bLog((k==="player"?"玩家":k)+"受中毒伤害 "+dd); }
+    if(u.buffs&&u.buffs.regen&&u.buffs.regen.t>0){ const amt=Math.min(u.buffs.regen.v,(u.buffs.regen.left||u.buffs.regen.v)); if(amt>0){ u.hp=Math.min(u.hpMax,u.hp+amt); u.buffs.regen.left=(u.buffs.regen.left||u.buffs.regen.v)-amt; bLog((k==="player"?"玩家":k)+"气血缓缓恢复 "+amt); } }
   });
   // v31.19 久战力竭：第 16 回合起敌方气血每回合流失 4% 上限（不受护盾/减伤影响），
   // 避免高护盾 + 低血回气叠加成"永远打不死"的无限战斗；正常 5-10 回合的战斗不受影响。
-  if(b.turn>=16&&b.enemy.hp>0){
-    const drain=Math.max(1,Math.floor(b.enemy.hpMax*0.04));
-    b.enemy.hp=Math.max(0,b.enemy.hp-drain);
-    bLog("久战力竭：敌方气血流失 "+drain);
+  if(b.turn>=16){
+    bAlive().forEach(e=>{
+      const drain=Math.max(1,Math.floor(e.hpMax*0.04));
+      e.hp=Math.max(0,e.hp-drain);
+      bLog("久战力竭：敌方"+(e.tag?("·"+e.tag):"")+"气血流失 "+drain);
+    });
   }
   bEndCheck();
   if(b.over) return;
@@ -491,8 +607,8 @@ function bEndRound(){
   const regain=Math.floor(b.player.pool*b.player.regain);
   b.player.spirit=Math.min(b.player.pool,b.player.spirit+regain);
   if(b.player.hpRegen>0){ const h=Math.floor(b.player.hpMax*b.player.hpRegen); b.player.hp=Math.min(b.player.hpMax,b.player.hp+h); }
-  buffTick(b.player); buffTick(b.enemy);
-  decCd(b.player); decCd(b.enemy);
+  buffTick(b.player); bAlive().forEach(e=>buffTick(e));
+  decCd(b.player); bAlive().forEach(e=>decCd(e));
   b.phase="play";
 }
 /* 战前进入：接管探索格战斗 */
@@ -502,8 +618,9 @@ function battleEntryLabel(){
   if(!battleActive()) return "";
   const b=BATTLE;
   const nm=b.kind==="boss"?"秘境BOSS":b.kind==="elite"?"精英守卫":"妖兽";
+  const cnt=(b.enemies&&b.enemies.length>1)?("×"+b.enemies.length):"";
   const ar=(typeof EXP_AREAS!=="undefined"&&S.exp&&EXP_AREAS[S.exp.area])?EXP_AREAS[S.exp.area].nm:"秘境";
-  return "⚔ 战斗进行中：第 "+b.turn+" 回合 · "+nm+" · "+ar+" 第 "+((S.exp&&S.exp.floor)||1)+" 层";
+  return "⚔ 战斗进行中：第 "+b.turn+" 回合 · "+nm+cnt+" · "+ar+" 第 "+((S.exp&&S.exp.floor)||1)+" 层";
 }
 function reopenBattle(){
   if(!battleActive()){ syncBattleEntry(); banner("当前没有进行中的战斗"); return false; }
@@ -529,7 +646,8 @@ function enterBattle(kind,q,r,cell,prev){
   save(); // 进战斗即存档：把本格 used=true 入档，战斗中刷新后可据此判负恢复
   const root=S.root; if(!root){ banner("先定灵根才能战斗"); return; }
   const pA=battleAttrs();
-  const ene=enemyTemplate(S.exp.floor,S.exp.area,kind);
+  const group=enemyGroup(S.exp.floor,S.exp.area,kind);
+  const enemies=group.map((ene,i)=>Object.assign({},ene,{eid:i,baseDmgRed:ene.dmgRed,cd:{},buffs:{},immune:0,defending:false}));
   const slots=resolveSlots(root);
   const spells=slots.dmg.map(id=>SPELLS_BY_ID[id]).filter(Boolean);
   const shens=slots.shen.map(id=>SPELLS_BY_ID[id]).filter(Boolean);
@@ -537,12 +655,22 @@ function enterBattle(kind,q,r,cell,prev){
   BATTLE={
     kind,q,r,cell,prev,over:false,result:null,phase:"play",turn:1,roundLog:[],
     player:{...pA,hp:pA.hp,spirit:Math.floor(pA.pool),baseDmgRed:pA.dmgRed,cd:{},buffs:{},immune:0,nextDmg:0,nextPower:0,nextFirst:0,defending:false},
-    enemy:{...ene,baseDmgRed:ene.dmgRed,cd:{},buffs:{},immune:0,defending:false},
+    enemies,targetIdx:0,
+    enemy:enemies[0],
     spells,shens,shenSh
   };
   if(root.type==="mut"&&pA.mutE==="mut-thun") BATTLE.first="player"; // 雷灵根先手
-  else BATTLE.first=(pA.speed*(1+(pA.first||0))>=ene.speed)?"player":"enemy"; // 大周天诀身法先手加成
-  bLog("⚔️ 遭遇"+(kind==="fight"?"妖兽":kind==="elite"?"精英守卫":"秘境BOSS")+"（强度 "+ene.power+"）");
+  else BATTLE.first=(pA.speed*(1+(pA.first||0))>=Math.max.apply(null,enemies.map(e=>e.speed)))?"player":"enemy"; // 大周天诀身法先手加成
+  BAT_AFFIX=pA.affix||affixStats(); // 本场战斗的词缀快照
+  BATTLE.player.lastStand=BAT_AFFIX.lastStand;
+  if(BAT_AFFIX.reflectP>0) buffAdd(BATTLE.player,"reflect",BAT_AFFIX.reflectP,99);   // 体魄·反
+  if(BAT_AFFIX.shieldP>0) buffAdd(BATTLE.player,"shield",Math.floor(BATTLE.player.hpMax*BAT_AFFIX.shieldP),99); // 护体·罩
+  if(enemies.length>1){
+    const tot=enemies.reduce((s,e)=>s+e.power,0);
+    bLog("⚔️ 遭遇"+enemyLabel(kind)+"群（"+enemies.length+" 只 · 合计强度 "+tot+"）");
+  } else {
+    bLog("⚔️ 遭遇"+enemyLabel(kind)+"（强度 "+enemies[0].power+"）");
+  }
   bLog((BATTLE.first==="player"?"玩家":"敌方")+"先手");
   $("battleOverlay").classList.add("show");
   renderBattleUI();
@@ -554,6 +682,7 @@ function finishBattle(result){
   if(result==="win"){ logEvent("战斗胜利（"+b.kind+"）",'sys'); resolveCell(true); }
   else if(result==="lose"){ resolveCell(false); }
   else { logEvent("成功逃跑",'sys'); resolveCell(null,"flee"); }
+  BAT_AFFIX=null;
   BATTLE=null;
   syncBattleEntry();
   if(activeTab==="battle") renderTab();
@@ -576,15 +705,19 @@ function resolveCell(win,fleeMode){
     else { c.finished=true; }
   }
   const st=areaStone(exp.area,exp.floor);
+  if(BAT_AFFIX&&BAT_AFFIX.stoneP>0) st.qty=Math.max(1,Math.round(st.qty*(1+BAT_AFFIX.stoneP))); // 财源·丰
   if(fleeMode==="flee"){ logEvent("成功逃跑，返回地图",'dim'); }
   else if(win){
     const mult=areaDifficulty(exp.area).mult;
     const typeM={fight:1.0,elite:2.5,boss:6.0}[b.kind]||1.0;
-    const gain=Math.max(1,Math.floor(realmNeed()*0.001*typeM*mult));
+    let gain=Math.max(1,Math.floor(realmNeed()*0.001*typeM*mult));
+    if(BAT_AFFIX&&BAT_AFFIX.essP>0) gain=Math.floor(gain*(1+BAT_AFFIX.essP)); // 灵脉·引 / 险中·求
     S.essence+=gain; if(S.lifetime===undefined)S.lifetime=0; S.lifetime+=gain;
     logEvent("战斗胜利，灵力 +"+fmt(gain)+"（难度×"+mult+"）",'sys');
     if(b.kind==="fight"){
       exp.loot.push({kind:"stone",tier:st.tier,qty:st.qty});
+      const extra=Math.max(0,((b.enemies&&b.enemies.length)?b.enemies.length:1)-1);
+      if(extra>0){ const q=Math.max(1,Math.round(st.qty*0.35*extra)); exp.loot.push({kind:"stone",tier:st.tier,qty:q}); logEvent("群战清剿 "+b.enemies.length+" 只，额外缴获灵石 ×"+q,'sys'); }
       if(Math.random()<0.5){ const m=areaMat(exp.area,exp.floor); exp.loot.push({kind:"mat",id:m.id,name:m.name,qty:1}); logEvent("击败妖兽，缴获灵石与"+m.name,'sys'); } else logEvent("击败妖兽，缴获灵石",'sys');
     } else if(b.kind==="elite"){
       maybeDropEgg(exp.area, exp.floor); // v31 仅精英守卫/秘境BOSS胜利判定出蛋（普通妖兽不掉）
@@ -595,6 +728,7 @@ function resolveCell(win,fleeMode){
   }
   expRevealNearby();
   save(); renderExpPanel(); renderStats();
+  if(win&&b.kind==="elite"){ try{ showAffixPick(exp.floor); }catch(e){} } // 深入新一层 → 词缀三选一
 }
 /* ---------- 战斗动画（第一批：飘字 / 受击 / 暴击 / 五行克光） ---------- */
 let BATTLE_FX={on:true};          // 纯视觉层，可在设置中关闭；on=false 时全部动画跳过
@@ -692,11 +826,17 @@ function bcast(who,name,elem,icon){
 }
 function renderTargetCard(){
   const b=BATTLE; const box=$("battleTargetCard"); if(!box||!b) return;
-  const e=b.enemy;
+  const e=b.enemy; if(!e){ box.innerHTML=""; return; }
+  const list=(b.enemies&&b.enemies.length)?b.enemies:[e];
   const shield=(e.buffs&&e.buffs.shield&&e.buffs.shield.t>0)?Math.max(0,Math.round(e.buffs.shield.v)):0;
   const red=Math.round(bEffDmgRed(e)*100);
   const effs=buffChips(e);
-  box.innerHTML='<div class="th">'+enemyLabel(b.kind)+'<span>'+(e.elems||[]).join(" · ")+'</span></div>'
+  // v32.3 多敌：目标切换标签（点击切换当前攻击目标）
+  const tabs=(list.length>1)
+    ? '<div class="tgtTabs">'+list.map((x,i)=>'<button class="tgtTab'+(i===b.targetIdx?" on":"")+(x.hp<=0?" dead":"")+'" data-eid="'+i+'"'+(x.hp<=0?" disabled":"")+'>'+(x.tag||("敌"+(i+1)))+'<b>'+Math.max(0,Math.round(x.hp/x.hpMax*100))+'%</b></button>').join("")+'</div>'
+    : '';
+  box.innerHTML=tabs+'<div class="th">'+enemyLabel(b.kind)+(list.length>1?"·"+(e.tag||"首领"):"")
+    +'<span>'+(e.elems||[]).join(" · ")+'</span></div>'
     +resRow("气血",e.hp,e.hpMax,"hp")
     +'<div class="resRow"><span>护盾</span><div class="resBar sh"><i style="width:'+(shield>0?Math.min(100,shield/e.hpMax*100):0).toFixed(1)+'%"></i></div><b>'+(shield>0?fmt(shield):"—")+'</b></div>'
     +'<div class="resRow"><span>护甲</span><div class="resBar sh"><i style="width:'+red+'%"></i></div><b>'+red+'%</b></div>'
@@ -705,23 +845,50 @@ function renderTargetCard(){
     +'<div class="tgtStats" style="margin-top:2px;border:0;padding-top:0">状态</div>'
     +(effs.length?'<div class="effChips">'+effs.map(x=>'<span class="effChip">'+x+'</span>').join("")+'</div>':'<div style="font-size:10px;color:var(--ink-dim)">无异常</div>');
 }
+/* v32.3 多敌立绘：容器内按数量生成 battleEnemy0..2 卡片，点击切换目标 */
+function renderEnemies(){
+  const b=BATTLE, box=$("battleEnemies"); if(!box||!b) return;
+  const list=(b.enemies&&b.enemies.length)?b.enemies:[b.enemy];
+  while(box.children.length>list.length) box.removeChild(box.children[box.children.length-1]);
+  while(box.children.length<list.length){ const d=document.createElement("div"); d.className="unit"; box.appendChild(d); }
+  list.forEach((e,i)=>{
+    e.eid=i;
+    const el=box.children[i]; el.id="battleEnemy"+i; el.setAttribute("data-eid",i);
+    renderBattleUnit("battleEnemy"+i,e,"enemy");
+    el.classList.toggle("mini",list.length>1);
+    el.classList.toggle("on",i===b.targetIdx);
+    el.classList.toggle("dead",e.hp<=0);
+  });
+}
 function renderBattleUI(){
   const b=BATTLE; if(!b)return;
+  if(!b.enemies||!b.enemies.length){ b.enemies=[b.enemy]; }
   const p=b.player,e=b.enemy;
+  const list=b.enemies, alive=list.filter(x=>x.hp>0);
   $("battleTitle").textContent="回合 "+b.turn;
-  const ct=$("battleChipTarget"); if(ct) ct.innerHTML="🔒 锁定：<b>"+enemyLabel(b.kind)+"</b> "+(e.elems||[]).join("/");
+  const ct=$("battleChipTarget");
+  if(ct) ct.innerHTML="🔒 锁定：<b>"+enemyLabel(b.kind)+(list.length>1?("·"+(e.tag||"")):"")+"</b> "+(e.elems||[]).join("/")+(list.length>1?("　剩 "+alive.length+"/"+list.length):"");
   const cp=$("battleChipPlace"); if(cp&&S.exp&&EXP_AREAS[S.exp.area]) cp.textContent=EXP_AREAS[S.exp.area].nm+" · 第 "+(S.exp.floor||1)+" 层";
   const cs=$("battleChipSpirit"); if(cs) cs.innerHTML="灵力 <b>"+Math.floor(p.spirit)+"/"+p.pool+"</b> · 回灵 "+Math.floor(p.pool*p.regain)+"/回合";
-  let km=1; (p.rootElems||[]).forEach(my=>{ const k=kezhiMult(my,e.elems); if(k>km) km=k; });
+  let km=1; (p.rootElems||[]).forEach(my=>{ (alive.length?alive:list).forEach(t=>{ const k=kezhiMult(my,t.elems); if(k>km) km=k; }); });
   const cth=$("battleChipThreat"); if(cth){ cth.className="bhChip"+(km>=1.35?" gold":""); cth.innerHTML=km>=1.35?"克制 <b>×1.35</b> 可用":"无克制 <b>×1.0</b>"; }
   const effs=buffChips(p);
   const ce=$("battleChipEffs"); if(ce){ ce.className="bhChip"+(effs.length?" mystic":""); ce.innerHTML=effs.length?("我方状态："+effs.slice(0,3).join(" · ")+(effs.length>3?" +"+(effs.length-3):"")):"我方无状态"; }
+  // v32.5 顶栏常驻显示秘境词缀层数（如「剑意·锐 Ⅲ」）
+  const ca=$("battleChipAffix");
+  if(ca){ const afs=affixChips(); if(afs.length){ ca.style.display=""; ca.className="bhChip mystic"; ca.innerHTML="词缀 "+afs.slice(0,3).join(" · ")+(afs.length>3?(" +"+(afs.length-3)):""); } else { ca.style.display="none"; } }
   const cap=$("battleSlotCap"); if(cap) cap.textContent="法"+(b.spells||[]).length+" · 身"+(b.shens||[]).length+" · 神"+(b.shenSh||[]).length;
   renderBattleUnit("battlePlayer",p,"player");
-  renderBattleUnit("battleEnemy",e,"enemy");
+  renderEnemies();
   renderTargetCard();
-  const rg=$("battleRange"); if(rg) rg.textContent="敌强度 "+e.power+" ｜ 我方战力 "+playerPower();
-  const bi=$("battleInfo"); if(bi) bi.textContent="五行相克：金克木 · 木克土 · 土克水 · 水克火 · 火克金（克制 ×1.35 / 被克 ×0.8）· "+(b.first==="player"?"我方先手":"敌方先手");
+  const rg=$("battleRange");
+  if(rg){
+    // 群战时立绘占满对峙线，战力信息并入底部说明，避免压住敌人立绘
+    if(list.length>1){ rg.textContent=""; rg.style.display="none"; }
+    else { rg.style.display=""; rg.textContent="敌强度 "+e.power+" ｜ 我方战力 "+playerPower(); }
+  }
+  const bi=$("battleInfo");
+  if(bi) bi.textContent="五行相克：金克木 · 木克土 · 土克水 · 水克火 · 火克金（克制 ×1.35 / 被克 ×0.8）· "+(b.first==="player"?"我方先手":"敌方先手");
   const cb=$("battleCloseBtn"); if(cb){ cb.style.display=""; cb.textContent=b.over?"关闭":"收起战斗（可随时返回）"; }
   renderBattleActions();
   renderBattleLog();
@@ -734,7 +901,7 @@ function renderBattleUnit(id,u,side){
   const hurt=(prev!==null&&pct<prev);
   u._shownPct=pct;
   const ghostPct=hurt?prev:pct;
-  const name=isP?(S.name||"无名散修"):enemyLabel(BATTLE?BATTLE.kind:"fight");
+  const name=isP?(S.name||"无名散修"):(enemyLabel(BATTLE?BATTLE.kind:"fight")+(u.tag?("·"+u.tag):""));
   const sub=isP?("修为 · "+(realm()?realm().full:"炼气")):((u.elems||[]).join("/")+" · 强度 "+u.power);
   const shake=hurt?" figShake":"";
   let html="";
@@ -798,16 +965,19 @@ function renderBattleActions(){
     if(tag){ const t=document.createElement("span"); t.className="btTag"; t.textContent=tag; btn.appendChild(t); }
     if(desc){ const d=document.createElement("span"); d.className="btDesc"; d.textContent=desc; btn.appendChild(d); }
     btn.addEventListener("click",fn); box.appendChild(btn); };
-  const flee=Math.round(Math.max(0.05,Math.min(0.90,0.50+(b.player.speed-b.enemy.speed)*0.001))*100);
-  add("普攻",()=>battleUse("atk"),false,"无消耗 · 伤害 = 攻击值","无消耗");
+  const eSpeed=bAlive().reduce((m,e)=>Math.max(m,e.speed),0);
+  const flee=Math.round(Math.max(0.05,Math.min(0.90,0.50+(b.player.speed-eSpeed)*0.001))*100);
+  add("普攻",()=>battleUse("atk"),false,"单体 · 无消耗 · 伤害 = 攻击值",(b.enemy.tag?("打"+b.enemy.tag):"无消耗"));
   add("防御",()=>battleUse("def"),false,"本回合受伤减半","无消耗");
-  add("逃跑",()=>battleUse("flee"),false,"失败则敌方追加一次行动","成功率 "+flee+"%");
   b.spells.forEach(s=>{ const cost=Math.ceil(s.cost*b.player.costRed); const cd=cdLeft(b.player,s.id);
     add("法术 · "+s.name,()=>battleUse("spell",s.id), b.player.spirit<cost||cd>0||b.over, battleSkillDesc("spell",s), cd>0?("冷却 "+cd):(cost+" 灵力"), SPELL_IMG[s.id]); });
   b.shens.forEach(s=>{ const cost=Math.ceil(s.cost*b.player.costRed); const cd=cdLeft(b.player,s.id);
     add("身法 · "+s.name,()=>battleUse("shen",s.id), b.player.spirit<cost||cd>0||b.over, battleSkillDesc("shen",s), cd>0?("冷却 "+cd):(cost+" 灵力"), SPELL_IMG[s.id]); });
   b.shenSh.forEach(sh=>{ const bs=SHEN_BS[sh.id]; if(!bs)return; const cd=cdLeft(b.player,sh.id);
     add("神通 · "+sh.name,()=>battleUse("shensh",sh.id), b.player.spirit<bs.cost||cd>0||b.over, battleSkillDesc("shensh",sh), cd>0?("冷却 "+cd):(bs.cost+" 灵力"), SPELL_IMG[sh.id]); });
+  // 逃跑：固定放在技能栏最下方（v32.4）
+  add("逃跑",()=>battleUse("flee"),false,"失败则敌方追加一次行动","成功率 "+flee+"%");
+  const fb=box.lastElementChild; if(fb){ fb.classList.add("fleeBtn"); }
 }
 function renderBattleLog(){
   const b=BATTLE; const box=$("battleLog"); if(!box)return;
@@ -871,7 +1041,11 @@ function autoBattle(){
       const costable=[...b.spells,...b.shens].filter(s=>b.player.spirit>=Math.ceil(s.cost*b.player.costRed)&&cdLeft(b.player,s.id)<=0);
       const low=b.player.hp<b.player.hpMax*0.7;
       const heal=low&&b.shens.find(s=>costable.includes(s)&&s.eff&&s.eff.some(e=>e.k==="heal"||e.k==="shield"||e.k==="dmgRed"));
+      // v32.3 多敌：优先用全体法术（一次命中全部存活敌人），单体收益明显下降
+      const alive=bAlive();
+      const aoe=(alive.length>=2)?costable.filter(s=>s.type==="dmg"&&s.target==="all").sort((a,c)=>a.cost-c.cost)[0]:null;
       if(heal){ battleUse("shen",heal.id); }
+      else if(aoe){ battleUse("spell",aoe.id); }
       else if(costable.length){ costable.sort((a,c)=>a.cost-c.cost); battleUse(costable[0].type==="dmg"?"spell":"shen",costable[0].id); }
       else battleUse("atk");
     } else break;
@@ -879,6 +1053,15 @@ function autoBattle(){
   renderBattleUI();
 }
 /* 战斗覆盖层按钮监听 */
+// v32.3 多敌：点击右侧敌人立绘 / 左侧目标标签切换攻击目标
+if($("battleEnemies")) $("battleEnemies").addEventListener("click",ev=>{
+  const el=ev.target&&ev.target.closest?ev.target.closest(".unit"):null;
+  if(el&&el.getAttribute("data-eid")!=null) bSetTarget(Number(el.getAttribute("data-eid")));
+});
+if($("battleTargetCard")) $("battleTargetCard").addEventListener("click",ev=>{
+  const el=ev.target&&ev.target.closest?ev.target.closest(".tgtTab"):null;
+  if(el&&el.getAttribute("data-eid")!=null) bSetTarget(Number(el.getAttribute("data-eid")));
+});
 if($("battleBagBtn"))$("battleBagBtn").addEventListener("click",openBattleBag);
 if($("battleBagClose"))$("battleBagClose").addEventListener("click",()=>{ $("battleBagOverlay").classList.remove("show"); });
 if($("battleAutoBtn"))$("battleAutoBtn").addEventListener("click",autoBattle);
@@ -886,3 +1069,135 @@ window.addEventListener("resize",()=>placeBattleBar());
 if($("battleCloseBtn"))$("battleCloseBtn").addEventListener("click",()=>{ $("battleOverlay").classList.remove("show"); syncBattleEntry(); if(battleActive()){ if(activeTab==="battle") renderTab(); banner("战斗已收起，点「进入战斗」可返回"); } });
 if($("expBattleBtn"))$("expBattleBtn").addEventListener("click",()=>{ reopenBattle(); });
 if($("slotsClose"))$("slotsClose").addEventListener("click",()=>{ $("slotsOverlay").classList.remove("show"); if(activeTab==="battle")renderBattle($("tabBody")); });
+
+/* ================================================================
+   秘境词缀 v32.5
+   规则：每进入秘境一层三选一；同名词条重复获取 = 层数 +1，数值按每层线性加算（不乘算）；
+   满层后不再进池；三选一至少 1 个全新词条，其余槽位可为同源（约 40% 权重）；
+   可跳过换少量灵石；整趟秘境有效，通关/撤退/阵亡后随 S.exp 一并清空。
+   字段：S.exp.affixes = { 词缀id: 层数 }；S.exp.affixDone = 已结算到第几层
+   ================================================================ */
+const AFFIX_LIST=[
+  {id:"af-jr",nm:"剑意·锐",src:"剑",max:5,ds:"攻击 +8%"},
+  {id:"af-jp",nm:"剑意·破",src:"剑",max:4,ds:"无视目标减伤 6%"},
+  {id:"af-jj",nm:"剑意·疾",src:"剑",max:5,ds:"命中 +5%，暴击 +3%"},
+  {id:"af-jl",nm:"剑意·连",src:"剑",max:4,ds:"普攻追加 1 段（每 2 层 +1）"},
+  {id:"af-jc",nm:"剑意·穿",src:"剑",max:4,ds:"五行克制伤害 +10%"},
+  {id:"af-tp",nm:"体魄·厚",src:"体",max:5,ds:"气血上限 +10%"},
+  {id:"af-tj",nm:"体魄·坚",src:"体",max:5,ds:"受伤减免 +5%"},
+  {id:"af-tf",nm:"体魄·复",src:"体",max:4,ds:"每回合回复 2% 气血上限"},
+  {id:"af-tr",nm:"体魄·韧",src:"体",max:4,ds:"致死保留 1 血（每场 1 次，每 2 层 +1）"},
+  {id:"af-tfan",nm:"体魄·反",src:"体",max:4,ds:"反伤 +12%"},
+  {id:"af-lingyong",nm:"灵机·涌",src:"法",max:5,ds:"灵力上限 +12%"},
+  {id:"af-lingxing",nm:"灵机·省",src:"法",max:4,ds:"法术/身法消耗 -8%"},
+  {id:"af-lingzhuan",nm:"灵机·转",src:"法",max:4,ds:"回合回灵 +25%"},
+  {id:"af-lingsu",nm:"灵机·速",src:"法",max:2,ds:"技能冷却 -1 回合（每 2 层 -1）"},
+  {id:"af-lingwei",nm:"灵机·威",src:"法",max:5,ds:"法术伤害 +12%"},
+  {id:"af-fentian",nm:"焚天·焰",src:"术",max:3,ds:"命中附加灼烧（4% 攻击力，2 回合）"},
+  {id:"af-xuandu",nm:"玄毒·蚀",src:"术",max:3,ds:"命中附加中毒（2% 上限，3 回合）"},
+  {id:"af-hanpo",nm:"寒魄·封",src:"术",max:3,ds:"命中冰冻几率 +8%"},
+  {id:"af-fuling",nm:"缚灵·锁",src:"术",max:3,ds:"命中减速 +12%（2 回合）"},
+  {id:"af-leiyin",nm:"雷音·震",src:"术",max:3,ds:"命中眩晕几率 +6%"},
+  {id:"af-xianji",nm:"先机·迅",src:"势",max:4,ds:"先手速度 +15"},
+  {id:"af-qunzhan",nm:"群战·荡",src:"势",max:4,ds:"全体法术每个目标 +8%"},
+  {id:"af-gufeng",nm:"孤锋·专",src:"势",max:4,ds:"单体法术伤害 +15%"},
+  {id:"af-xueqi",nm:"血契·噬",src:"势",max:4,ds:"吸血 +6%"},
+  {id:"af-huti",nm:"护体·罩",src:"势",max:4,ds:"开场护盾 8% 气血上限"},
+  {id:"af-caiyuan",nm:"财源·丰",src:"秘",max:4,ds:"战斗灵石 +15%"},
+  {id:"af-lingmai",nm:"灵脉·引",src:"秘",max:4,ds:"战斗灵力 +12%"},
+  {id:"af-tianyuan",nm:"天缘·珍",src:"秘",max:4,ds:"稀有掉落（蛋/兽诀/傀儡）概率 +5%"},
+  {id:"af-xianzhong",nm:"险中·求",src:"秘",max:3,ds:"敌人强度 +12%，战斗灵力 +25%"},
+  {id:"af-daoxin",nm:"道心·稳",src:"秘",max:3,ds:"抵抗冰冻/眩晕 +15%"}
+];
+const AFFIX_BY_ID={}; AFFIX_LIST.forEach(a=>{ AFFIX_BY_ID[a.id]=a; });
+const AFFIX_ROMAN=["","Ⅰ","Ⅱ","Ⅲ","Ⅳ","Ⅴ","Ⅵ"];
+const AFFIX_SRC_COLOR={剑:"#e8c87a",体:"#45d0a0",法:"#6fa8ff",术:"#ff9a6b",势:"#c99aee",秘:"#e0b95e"};
+let BAT_AFFIX=null; // 当前战斗使用的词缀快照（进入战斗时冻结）
+function affixMap(){ return (S&&S.exp&&!S.exp.over)?(S.exp.affixes||null):null; }
+function affixLv(id){ const m=affixMap(); return (m&&m[id])||0; }
+function affixStats(){
+  const m=affixMap()||{};
+  const l=id=>m[id]||0;
+  return {
+    atkP:0.08*l("af-jr"), pierceP:0.06*l("af-jp"),
+    hitP:0.05*l("af-jj"), critP:0.03*l("af-jj"),
+    extraHits:Math.floor(l("af-jl")/2), kezhiP:0.10*l("af-jc"),
+    hpP:0.10*l("af-tp"), dmgRedP:0.05*l("af-tj"), hpRegenP:0.02*l("af-tf"),
+    lastStand:Math.floor(l("af-tr")/2), reflectP:12*l("af-tfan"),
+    poolP:0.12*l("af-lingyong"), costDownP:0.08*l("af-lingxing"),
+    regainP:0.25*l("af-lingzhuan"), cdCut:Math.floor(l("af-lingsu")/2), spellP:0.12*l("af-lingwei"),
+    burnV:0.04*l("af-fentian"), poisonV:2*l("af-xuandu"), freezeC:0.08*l("af-hanpo"),
+    slowV:12*l("af-fuling"), stunC:0.06*l("af-leiyin"),
+    speedAdd:15*l("af-xianji"), aoeP:0.08*l("af-qunzhan"), stP:0.15*l("af-gufeng"),
+    lifestealP:0.06*l("af-xueqi"), shieldP:0.08*l("af-huti"),
+    stoneP:0.15*l("af-caiyuan"), essP:0.12*l("af-lingmai")+0.25*l("af-xianzhong"),
+    luckP:0.05*l("af-tianyuan"), enemyUpP:0.12*l("af-xianzhong"), ccResistP:0.15*l("af-daoxin")
+  };
+}
+function affixChips(){
+  const m=affixMap(); if(!m) return [];
+  return AFFIX_LIST.filter(a=>(m[a.id]||0)>0).map(a=>a.nm+" "+AFFIX_ROMAN[m[a.id]||0]);
+}
+/* 三选一候选：至少 1 个全新；其余槽位 40% 权重给同源（未满层） */
+function affixPickOptions(){
+  const cur=affixMap(); if(!cur) return [];
+  const avail=AFFIX_LIST.filter(a=>(cur[a.id]||0)<a.max);
+  if(!avail.length) return [];
+  const rnd=arr=>arr[Math.floor(Math.random()*arr.length)];
+  const fresh=avail.filter(a=>!(cur[a.id]>0));
+  const out=[rnd(fresh.length?fresh:avail)];
+  for(let i=0;i<2;i++){
+    const rest=avail.filter(a=>out.indexOf(a)<0);
+    if(!rest.length) break;
+    const own=rest.filter(a=>cur[a.id]>0), nw=rest.filter(a=>!(cur[a.id]>0));
+    let pool;
+    if(own.length&&(!nw.length||Math.random()<0.4)) pool=own; else pool=nw.length?nw:own;
+    out.push(rnd(pool));
+  }
+  return out;
+}
+function applyAffix(id){
+  const m=affixMap(); const a=AFFIX_BY_ID[id]; if(!m||!a) return false;
+  const lv=m[id]||0; if(lv>=a.max) return false;
+  m[id]=lv+1;
+  logEvent("获得秘境词缀「"+a.nm+" "+AFFIX_ROMAN[lv+1]+"」："+a.ds,'sys');
+  return true;
+}
+/* 进入新一层时的三选一弹窗（可跳过换灵石） */
+function showAffixPick(floor){
+  const exp=S.exp; if(!exp||exp.over) return;
+  if((exp.affixDone||0)>=floor) return;
+  if(!exp.affixes) exp.affixes={};
+  const opts=affixPickOptions();
+  if(!opts.length){ exp.affixDone=floor; return; }
+  const mask=document.createElement("div"); mask.className="affixMask";
+  const card=document.createElement("div"); card.className="affixCard";
+  let html='<div class="afHead">第 '+floor+' 层 · 秘境词缀三选一</div>'
+    +'<div class="afSub">同名词条可重复获取：层数 +1，数值按层线性叠加；满层后不再出现。</div><div class="afOpts">';
+  opts.forEach((a,i)=>{
+    const lv=(exp.affixes[a.id]||0);
+    html+='<button type="button" class="afOpt" data-i="'+i+'">'
+      +'<div class="afSrc" style="color:'+(AFFIX_SRC_COLOR[a.src]||"#e0b95e")+';border-color:'+(AFFIX_SRC_COLOR[a.src]||"#e0b95e")+'55">'+a.src+'</div>'
+      +'<div class="afNm">'+a.nm+(lv>0?('<i>已有 '+AFFIX_ROMAN[lv]+'</i>'):'<i class="new">新词缀</i>')+'</div>'
+      +'<div class="afDs">'+a.ds+'</div>'
+      +'<div class="afLv">'+(lv>0?('层数 '+AFFIX_ROMAN[lv]+' → <b>'+AFFIX_ROMAN[lv+1]+'</b>'):('获得 <b>'+AFFIX_ROMAN[1]+'</b>'))+' / 上限 '+AFFIX_ROMAN[a.max]+'</div>'
+      +'</button>';
+  });
+  html+='</div><div class="afFoot"><button type="button" class="afSkip">跳过 · 换 '+(floor*5)+' 下品灵石</button></div>';
+  card.innerHTML=html;
+  const close=()=>{ try{ mask.remove(); }catch(e){} renderExpPanel(); };
+  card.querySelectorAll(".afOpt").forEach(btn=>{
+    btn.addEventListener("click",()=>{
+      const a=opts[Number(btn.getAttribute("data-i"))]; if(!a) return;
+      applyAffix(a.id); exp.affixDone=floor; save(); close();
+    });
+  });
+  const sk=card.querySelector(".afSkip"); if(sk) sk.addEventListener("click",()=>{
+    const q=floor*5;
+    exp.loot.push({kind:"stone",tier:"L",qty:q});
+    logEvent("跳过词缀选择，获得 下品灵石 ×"+q,'sys');
+    exp.affixDone=floor; save(); close();
+  });
+  mask.appendChild(card); document.body.appendChild(mask);
+  save(); // 记录 affixDone 之前的 affixes 结构，刷新后可重选
+}
