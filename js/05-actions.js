@@ -153,7 +153,8 @@ function puCapMsg(){ const n=puNext(); return "傀儡已达上限（"+S.servants
 const PU_DROP={yl:{lv:"丙",nm:"石傀"},sg:{lv:"乙",nm:"铁傀"},kj:{lv:"甲",nm:"玉傀"}};
 function maybeDropPu(area){
   const d=PU_DROP[area]; if(!d) return false;
-  if(Math.random()>=0.01) return false;
+  const lk=1+(typeof affixStats==="function"?affixStats().luckP:0);
+  if(Math.random()>=0.01*lk) return false;
   const exp=S.exp;
   if(S.servants.length<puCap()){
     S.servants.push({lv:d.lv, task:null, prog:0, curR:null});
