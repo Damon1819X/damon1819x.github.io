@@ -229,6 +229,59 @@ function enemyGroup(floor,area,kind){
 }
 /* ---------- 战斗引擎 ---------- */
 let BATTLE=null;
+/* ===== v34 灵兽参战：主战灵兽作为独立我方单位（有自己的气血/灵力/速度，可被敌人选中） ===== */
+function petAliveUnit(){ const b=BATTLE; return !!(b&&b.pet&&b.pet.hp>0); }
+function petBattleMake(it){
+  const pn=petCombatPanel(it);
+  const b=NEW_BEAS_BY_ID[it.id]||{name:"灵兽",ic:"🐾"};
+  return {isPet:true,uid:it.uid,id:it.id,name:b.name,b:b,level:pn.lv,grow:pn.grow,
+    atk:pn.atk,matk:pn.matk,hp:pn.hpMax,hpMax:pn.hpMax,hpBefore:pn.hpMax,speed:pn.speed,hit:0.95,dodge:0,
+    baseDmgRed:pn.red,pool:pn.pool,spirit:pn.pool,regain:0.08,red:pn.red,
+    crit:pn.crit,critDmg:1.5,critS:0.05,elems:[pn.elem],elemPow:{},allPow:1,kezhiPow:1,
+    buffs:{},cd:{},immune:0,nextDmg:0,nextPower:0,nextFirst:0,defending:false,
+    skills:pn.actives,pas:pn.passives,revived:false,cmd:"auto",downLogged:false};
+}
+function petDownCheck(u){
+  const b=BATTLE; if(!b||!b.pet||u!==b.pet) return;
+  const p=b.pet; if(p.hp>0) return;
+  if(!p.revived&&(p.pas.revive||0)>0&&Math.random()*100<p.pas.revive){
+    p.revived=true; p.hp=Math.floor(p.hpMax*0.3); bLog("灵兽「"+p.name+"」触发涅槃，恢复 "+p.hp+" 气血");
+  } else if(!p.downLogged){ p.downLogged=true; bLog("灵兽「"+p.name+"」力竭退场"); }
+}
+function enemyChooseTarget(e){
+  const b=BATTLE; if(!b) return null;
+  if(petAliveUnit()){ const p=b.pet; const ch=p.hp<p.hpMax*0.3?0.4:0.25; if(Math.random()<ch) return p; }
+  return b.player;
+}
+/* 灵兽回合行动：按玩家指令（攻击/技能/防御）或自动 AI（优先群攻，其次最高倍率） */
+function petAct(){
+  const b=BATTLE; if(!b||b.over||!petAliveUnit()) return;
+  const p=b.pet;
+  if(p.buffs&&((p.buffs.freeze&&p.buffs.freeze.t>0)||(p.buffs.stun&&p.buffs.stun.t>0))){ bLog("灵兽「"+p.name+"」被控制，跳过行动"); return; }
+  if(p.cmd==="def"){ p.defending=true; bLog("灵兽「"+p.name+"」防御（本回合减伤 50%）"); return; }
+  const alive=bAlive(); if(!alive.length) return;
+  const usable=(p.skills||[]).filter(s=>p.spirit>=s.cost&&cdLeft(p,s.id)<=0);
+  let use=null;
+  if(p.cmd!=="atk"&&usable.length){
+    if(alive.length>=2) use=usable.filter(s=>s.target==="all").sort((a,c)=>c.mult-a.mult)[0];
+    if(!use) use=usable.slice().sort((a,c)=>c.mult-a.mult)[0];
+  }
+  const opts={lifesteal:(p.pas.lifesteal||0)/100};
+  if(use){
+    p.spirit-=use.cost; if(use.cd) setCd(p,use.id,use.cd);
+    bcast("pet",use.name,use.elem,SPELL_IMG[use.id]);
+    if(use.target==="all") alive.forEach((t,i)=>battleStrike(p,t,Object.assign({mult:use.mult,elem:use.elem||p.elems[0],eff:use.eff,matk:use.type==="magic",aoe:true,noSelf:i>0,label:"灵兽「"+use.name+"」"},opts)));
+    else battleStrike(p,b.enemy,Object.assign({mult:use.mult,elem:use.elem||p.elems[0],eff:use.eff,matk:use.type==="magic",label:"灵兽「"+use.name+"」"},opts));
+    bLog("灵兽「"+p.name+"」施展「"+use.name+"」");
+  } else {
+    battleStrike(p,b.enemy,Object.assign({mult:1,elem:p.elems[0],label:"灵兽「"+p.name+"」攻击"},opts));
+    if((p.pas.combo||0)>0&&Math.random()*100<p.pas.combo){
+      battleStrike(p,b.enemy,Object.assign({mult:0.6,elem:p.elems[0],label:"灵兽「叠浪诀」追击"},opts));
+      bLog("灵兽「"+p.name+"」触发叠浪诀，追加一段");
+    }
+  }
+  petDownCheck(p);
+}
 /* ---- v32.3 多敌：一个战场可含 1-3 个敌人，BATTLE.enemy 始终指向当前目标（兼容旧逻辑） ---- */
 function bAlive(){ const b=BATTLE; if(!b) return [];
   if(b.enemies&&b.enemies.length) return b.enemies.filter(e=>e.hp>0);
@@ -307,7 +360,7 @@ function battleDamage(att,def,opts){
     const guaranteed=opts.guaranteed||(att.buffs&&att.buffs.guaranteed&&att.buffs.guaranteed.t>0);
     if(guaranteed||Math.random()<hr){
       landed++;
-      let d=(att.atk||1)*(opts.mult||1);
+      let d=((opts.matk&&att.matk)?att.matk:(att.atk||1))*(opts.mult||1);
       let pow=(att.allPow||1);
       if(opts.elem&&att.elemPow&&att.elemPow[opts.elem]) pow*=1+att.elemPow[opts.elem];
       if(opts.elem&&att.kezhiPow>1&&kezhiMult(opts.elem,def.elems)>=1.35) pow*=att.kezhiPow;
@@ -341,7 +394,10 @@ function dealDirect(u,dmg,src){
   if(u.immune>0){ u.immune--; return 0; }
   if(u.buffs&&u.buffs.shield&&u.buffs.shield.t>0&&u.buffs.shield.v>0){ const ab=Math.min(u.buffs.shield.v,d); u.buffs.shield.v-=ab; d-=ab; }
   if(u.buffs&&u.buffs.reflect&&u.buffs.reflect.t>0&&src){ const rr=Math.floor(dmg*u.buffs.reflect.v/100); if(rr>0) dealDirect(src,rr,null); }
-  const f=Math.max(0,Math.ceil(d)); u.hp=Math.max(0,u.hp-f); return f;
+  if(u.isPet&&u.pas&&u.pas.reflect>0&&src){ const rr=Math.floor(dmg*u.pas.reflect/100); if(rr>0) dealDirect(src,rr,null); }
+  const f=Math.max(0,Math.ceil(d)); u.hp=Math.max(0,u.hp-f);
+  if(u.isPet&&u.hp<=0&&typeof petDownCheck==="function") petDownCheck(u);
+  return f;
 }
 function applySpellEffects(caster,targets,spell,opts){
   targets.forEach(t=>{
@@ -419,8 +475,8 @@ function battleStrike(att,def,opts){
   // 战斗动画：交火光束 / 受击闪光 / 伤害飘字 / 暴击 / 五行克光（纯视觉）
   if(r.total>0){
     try{
-      const fromSel=(BATTLE&&att===BATTLE.player)?"battlePlayer":bEnemySel(att);
-      const ts=(BATTLE&&def===BATTLE.player)?"battlePlayer":bEnemySel(def);
+      const fromSel=(BATTLE&&att===BATTLE.player)?"battlePlayer":(att.isPet?"battlePet":bEnemySel(att));
+      const ts=(BATTLE&&def===BATTLE.player)?"battlePlayer":(def.isPet?"battlePet":bEnemySel(def));
       const isCrit=r.crits>0;
       fxBeam(fromSel,ts,opts.elem?ELEM_COLOR[opts.elem]:"#ffd95e");
       fxHit(ts,isCrit);
@@ -455,6 +511,7 @@ function bEndCheck(){
   const list=(b.enemies&&b.enemies.length)?b.enemies:[b.enemy];
   list.forEach(e=>{ if(!Number.isFinite(e.hp)) e.hp=0; });
   if(!Number.isFinite(b.player.hp)) b.player.hp=0;
+  if(b.pet){ if(!Number.isFinite(b.pet.hp)) b.pet.hp=0; if(b.pet.hp<=0&&typeof petDownCheck==="function") petDownCheck(b.pet); }
   bSyncTarget();
   if(bAlive().length===0){ finishBattle("win"); return true; } // v32.3 全部敌人倒下才算胜利
   if(b.player.hp<=0){
@@ -482,8 +539,19 @@ function battleUse(kind,id){
     if(b.over) return;
     bEndRound(); renderBattleUI(); return;
   }
+  // 换兽：消耗本回合行动，换下一只可出战灵兽（主战位顺序循环）
+  if(kind==="swap"){
+    const list=(S.petActive||[]).map(petByUid).filter(it=>it&&it.sat>0);
+    if(list.length<2){ bLog("没有可替换的灵兽"); b.phase="play"; renderBattleUI(); return; }
+    const cur=b.pet?b.pet.uid:null;
+    const idx=list.findIndex(it=>it.uid===cur);
+    const nxt=list[(idx+1)%list.length];
+    b.pet=petBattleMake(nxt);
+    bLog("换兽：灵兽「"+b.pet.name+"」入场（Lv"+b.pet.level+"）");
+    b.pet.cmd="auto";
+  }
   // 防御
-  if(kind==="def"){ b.player.defending=true; const half=Math.floor((b.player.pool*b.player.regain)/2); b.player.spirit=Math.min(b.player.pool,b.player.spirit+half); bLog("玩家防御（本回合减伤50%且回灵加半 +"+half+"）"); }
+  else if(kind==="def"){ b.player.defending=true; const half=Math.floor((b.player.pool*b.player.regain)/2); b.player.spirit=Math.min(b.player.pool,b.player.spirit+half); bLog("玩家防御（本回合减伤50%且回灵加半 +"+half+"）"); }
   // 普攻（打当前选中的单个敌人）
   else if(kind==="atk"){ const ex=(BAT_AFFIX&&BAT_AFFIX.extraHits)||0; battleStrike(b.player,b.enemy,{mult:1,hits:1+ex,label:ex?"普攻（剑意·连）":"普攻"}); }
   // 法术 / 身法
@@ -532,6 +600,7 @@ function battleUse(kind,id){
   }
   bEndCheck();
   if(b.over) return;
+  if(kind!=="swap"){ petAct(); if(b.over) return; bEndCheck(); if(b.over) return; }
   battleEnemyAct();
   if(b.over) return;
   bEndRound();
@@ -556,7 +625,8 @@ function enemyActOne(e){
   const nm=bTag(e);
   if(e.buffs&&e.buffs.freeze&&e.buffs.freeze.t>0){ bLog(nm+"被冰冻，跳过行动"); return; }
   if(e.buffs&&e.buffs.stun&&e.buffs.stun.t>0){ bLog(nm+"被眩晕，跳过行动"); return; }
-  const p=b.player;
+  const tgt=enemyChooseTarget(e)||b.player;
+  const tgtNm=(tgt.isPet?("灵兽「"+tgt.name+"」"):"玩家");
   const r=Math.random();
   if(b.turn<=15&&e.hp<e.hpMax*0.4){
     if(r<0.25){ const h=Math.floor(e.hpMax*0.20); e.hp=Math.min(e.hpMax,e.hp+h); bLog(nm+"施展回气，恢复气血 "+h); }
@@ -568,28 +638,28 @@ function enemyActOne(e){
   if(usable.length&&Math.random()<e.skillChance){
     const s=usable[Math.floor(Math.random()*usable.length)];
     if(s.type==="shen"){
-      const tg=(s.target==="enemy")?[p]:[e]; // 敌方身法：target enemy→对玩家，self→加自身
+      const tg=(s.target==="enemy")?[tgt]:[e]; // 敌方身法：target enemy→对我方（玩家/灵兽），self→加自身
       applySpellEffects(e,tg,s,{});
-      bLog(nm+"施展身法「"+s.name+"」");
-    } else { // 伤害法术：打玩家，控制/破甲特效命中后附加
+      bLog(nm+"施展身法「"+s.name+"」"+(s.target==="enemy"?"（目标"+tgtNm+"）":""));
+    } else { // 伤害法术：打当前被选中的我方单位，控制/破甲特效命中后附加
       bcast("enemy",s.name,s.elem,SPELL_IMG[s.id]);
-      battleStrike(e,p,{mult:s.mult,hits:s.hits,elem:s.elem,hitB:s.hitB,guaranteed:s.guaranteed,eff:s.eff,isSpell:true,label:nm+"「"+s.name+"」"});
+      battleStrike(e,tgt,{mult:s.mult,hits:s.hits,elem:s.elem,hitB:s.hitB,guaranteed:s.guaranteed,eff:s.eff,isSpell:true,label:nm+"「"+s.name+"」"});
     }
     if(s.cd>0) setCd(e,s.id,s.cd);
     cast=true;
   }
-  if(!cast) battleStrike(e,p,{mult:1.0,label:nm+"攻击",elem:e.elems[0]}); // 敌方普攻（以主属性元素结算，使五行克制/抗性生效）
+  if(!cast) battleStrike(e,tgt,{mult:1.0,label:nm+"攻击"+(tgt.isPet?"（灵兽）":""),elem:e.elems[0]}); // 敌方普攻（以主属性元素结算，使五行克制/抗性生效）
 }
 /* 回合末：持续伤害结算 + 进入下一回合（回灵/状态递减/冷却） */
 function bEndRound(){
   const b=BATTLE; if(b.over) return;
   // 灼烧 / 中毒 / 持续回血（玩家 + 全部存活敌人）
-  const units=[["player",b.player]].concat(((b.enemies&&b.enemies.length)?b.enemies:[b.enemy]).map(e=>[bTag(e),e]));
+  const units=[["player",b.player]].concat(b.pet?[["pet",b.pet]]:[]).concat(((b.enemies&&b.enemies.length)?b.enemies:[b.enemy]).map(e=>[bTag(e),e]));
   units.forEach(([k,u])=>{
     if(!u||u.hp<=0) return;
-    if(u.buffs&&u.buffs.burn&&u.buffs.burn.t>0){ const d=Math.floor((u.buffs.burn.srcAtk||b.player.atk)*u.buffs.burn.v); const dd=dealDirect(u,d,null); if(dd>0)bLog((k==="player"?"玩家":k)+"受灼烧伤害 "+dd); }
-    if(u.buffs&&u.buffs.poison&&u.buffs.poison.t>0){ const d=Math.floor(u.hpMax*(u.buffs.poison.v/100)); const dd=dealDirect(u,d,null); if(dd>0)bLog((k==="player"?"玩家":k)+"受中毒伤害 "+dd); }
-    if(u.buffs&&u.buffs.regen&&u.buffs.regen.t>0){ const amt=Math.min(u.buffs.regen.v,(u.buffs.regen.left||u.buffs.regen.v)); if(amt>0){ u.hp=Math.min(u.hpMax,u.hp+amt); u.buffs.regen.left=(u.buffs.regen.left||u.buffs.regen.v)-amt; bLog((k==="player"?"玩家":k)+"气血缓缓恢复 "+amt); } }
+    if(u.buffs&&u.buffs.burn&&u.buffs.burn.t>0){ const d=Math.floor((u.buffs.burn.srcAtk||b.player.atk)*u.buffs.burn.v); const dd=dealDirect(u,d,null); if(dd>0)bLog((k==="player"?"玩家":k==="pet"?("灵兽「"+u.name+"」"):k)+"受灼烧伤害 "+dd); }
+    if(u.buffs&&u.buffs.poison&&u.buffs.poison.t>0){ const d=Math.floor(u.hpMax*(u.buffs.poison.v/100)); const dd=dealDirect(u,d,null); if(dd>0)bLog((k==="player"?"玩家":k==="pet"?("灵兽「"+u.name+"」"):k)+"受中毒伤害 "+dd); }
+    if(u.buffs&&u.buffs.regen&&u.buffs.regen.t>0){ const amt=Math.min(u.buffs.regen.v,(u.buffs.regen.left||u.buffs.regen.v)); if(amt>0){ u.hp=Math.min(u.hpMax,u.hp+amt); u.buffs.regen.left=(u.buffs.regen.left||u.buffs.regen.v)-amt; bLog((k==="player"?"玩家":k==="pet"?("灵兽「"+u.name+"」"):k)+"气血缓缓恢复 "+amt); } }
   });
   // v31.19 久战力竭：第 16 回合起敌方气血每回合流失 4% 上限（不受护盾/减伤影响），
   // 避免高护盾 + 低血回气叠加成"永远打不死"的无限战斗；正常 5-10 回合的战斗不受影响。
@@ -609,6 +679,7 @@ function bEndRound(){
   if(b.player.hpRegen>0){ const h=Math.floor(b.player.hpMax*b.player.hpRegen); b.player.hp=Math.min(b.player.hpMax,b.player.hp+h); }
   buffTick(b.player); bAlive().forEach(e=>buffTick(e));
   decCd(b.player); bAlive().forEach(e=>decCd(e));
+  if(b.pet&&b.pet.hp>0){ b.pet.spirit=Math.min(b.pet.pool,b.pet.spirit+Math.floor(b.pet.pool*b.pet.regain)); buffTick(b.pet); decCd(b.pet); b.pet.defending=false; }
   b.phase="play";
 }
 /* 战前进入：接管探索格战斗 */
@@ -652,9 +723,11 @@ function enterBattle(kind,q,r,cell,prev){
   const spells=slots.dmg.map(id=>SPELLS_BY_ID[id]).filter(Boolean);
   const shens=slots.shen.map(id=>SPELLS_BY_ID[id]).filter(Boolean);
   const shenSh=slots.shenSh.map(id=>SHEN.find(x=>x.id===id)).filter(Boolean);
+  const mainPet=(typeof petMainUid==="function")?petByUid(petMainUid()):null;
   BATTLE={
     kind,q,r,cell,prev,over:false,result:null,phase:"play",turn:1,roundLog:[],
     player:{...pA,hp:pA.hp,spirit:Math.floor(pA.pool),baseDmgRed:pA.dmgRed,cd:{},buffs:{},immune:0,nextDmg:0,nextPower:0,nextFirst:0,defending:false},
+    pet:(mainPet&&mainPet.sat>0)?petBattleMake(mainPet):null,
     enemies,targetIdx:0,
     enemy:enemies[0],
     spells,shens,shenSh
@@ -671,6 +744,7 @@ function enterBattle(kind,q,r,cell,prev){
   } else {
     bLog("⚔️ 遭遇"+enemyLabel(kind)+"（强度 "+enemies[0].power+"）");
   }
+  if(BATTLE.pet) bLog("灵兽「"+BATTLE.pet.name+"」随行出战（Lv"+BATTLE.pet.level+" · 气血 "+BATTLE.pet.hp+"）");
   bLog((BATTLE.first==="player"?"玩家":"敌方")+"先手");
   $("battleOverlay").classList.add("show");
   renderBattleUI();
@@ -879,6 +953,7 @@ function renderBattleUI(){
   if(ca){ const afs=affixChips(); if(afs.length){ ca.style.display=""; ca.className="bhChip mystic"; ca.innerHTML="词缀 "+afs.slice(0,3).join(" · ")+(afs.length>3?(" +"+(afs.length-3)):""); } else { ca.style.display="none"; } }
   const cap=$("battleSlotCap"); if(cap) cap.textContent="法"+(b.spells||[]).length+" · 身"+(b.shens||[]).length+" · 神"+(b.shenSh||[]).length;
   renderBattleUnit("battlePlayer",p,"player");
+  renderPetBattle();
   renderEnemies();
   renderTargetCard();
   const rg=$("battleRange");
@@ -892,6 +967,20 @@ function renderBattleUI(){
   const cb=$("battleCloseBtn"); if(cb){ cb.style.display=""; cb.textContent=b.over?"关闭":"收起战斗（可随时返回）"; }
   renderBattleActions();
   renderBattleLog();
+}
+function renderPetBattle(){
+  const b=BATTLE; const box=$("battlePet"); if(!b) return; if(!box) return;
+  if(!b.pet){ box.style.display="none"; return; }
+  box.style.display=""; const u=b.pet; const dead=u.hp<=0;
+  box.className="unit petUnit"+(dead?" down":"");
+  const pct=Math.max(0,Math.round(u.hp/u.hpMax*100));
+  const art=(typeof petArtHtml==="function")?petArtHtml(u.b,92):('<div class="eGlyph">🐾</div>');
+  box.innerHTML='<div class="figBox petFig">'+art+'</div>'
+    +'<div class="uName">'+u.name+' <span class="petLv">Lv'+u.level+'</span></div>'
+    +'<div class="uSub">灵兽 · '+(u.elems||[]).join("/")+(dead?" · 力竭":"")+'</div>'
+    +'<div class="uBar lw"><i style="width:'+pct+'%"></i></div><div class="uSub">气血 '+Math.floor(u.hp)+'/'+u.hpMax+'</div>'
+    +'<div class="uBar s petSp"><i style="width:'+(u.pool?Math.min(100,Math.floor(u.spirit)/u.pool*100):0)+'%"></i></div>'
+    +'<div class="uSub">灵力 '+Math.floor(u.spirit)+'/'+u.pool+'</div>';
 }
 function renderBattleUnit(id,u,side){
   const box=$(id); if(!box)return;
@@ -975,6 +1064,24 @@ function renderBattleActions(){
     add("身法 · "+s.name,()=>battleUse("shen",s.id), b.player.spirit<cost||cd>0||b.over, battleSkillDesc("shen",s), cd>0?("冷却 "+cd):(cost+" 灵力"), SPELL_IMG[s.id]); });
   b.shenSh.forEach(sh=>{ const bs=SHEN_BS[sh.id]; if(!bs)return; const cd=cdLeft(b.player,sh.id);
     add("神通 · "+sh.name,()=>battleUse("shensh",sh.id), b.player.spirit<bs.cost||cd>0||b.over, battleSkillDesc("shensh",sh), cd>0?("冷却 "+cd):(bs.cost+" 灵力"), SPELL_IMG[sh.id]); });
+  // 灵兽指令（v34 P3）：自动 / 攻击 / 技能 / 防守 + 换兽，本轮与玩家同回合执行
+  try{ const o=document.querySelector(".petCmdRow"); if(o) o.remove(); }catch(e){}
+  if(petAliveUnit()&&box.parentNode){
+    const p=b.pet;
+    const row=document.createElement("div"); row.className="petCmdRow";
+    const lb=document.createElement("span"); lb.className="petCmdLabel"; lb.textContent="灵兽"; row.appendChild(lb);
+    [["auto","自动"],["atk","攻击"],["skill","技能"],["def","防守"]].forEach(([k,t])=>{
+      const s=document.createElement("span"); s.className="petCmd"+(p.cmd===k?" on":""); s.textContent=t;
+      s.addEventListener("click",()=>{ p.cmd=k; renderBattleActions(); });
+      row.appendChild(s);
+    });
+    const list=(S.petActive||[]).map(petByUid).filter(it=>it&&it.sat>0);
+    const sw=document.createElement("span"); sw.className="petCmd swap"+(list.length<2?" off":"");
+    sw.textContent="换兽"; sw.addEventListener("click",()=>{ if(list.length>=2) battleUse("swap"); });
+    row.appendChild(sw);
+    box.parentNode.insertBefore(row,box);
+    box.style.maxHeight="258px";
+  } else { box.style.maxHeight=""; }
   // 逃跑：固定放在技能栏最下方（v32.4）
   add("逃跑",()=>battleUse("flee"),false,"失败则敌方追加一次行动","成功率 "+flee+"%");
   const fb=box.lastElementChild; if(fb){ fb.classList.add("fleeBtn"); }
