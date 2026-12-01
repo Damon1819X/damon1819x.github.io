@@ -199,6 +199,21 @@ body{background:var(--bg);color:var(--ink);font-family:"PingFang SC","Microsoft 
 .bhInfo{position:absolute;left:9px;bottom:6px;right:9px;font-size:10px;color:var(--ink-dim);line-height:1.4;}
 .unit{position:absolute;bottom:24px;width:152px;display:flex;flex-direction:column;align-items:center;gap:3px;}
 #battlePlayer{left:5%;}
+/* v34 灵兽单位：站在玩家右侧、敌人左侧，独立血条/灵力条 */
+#battlePet{left:28%;width:128px;}
+#battlePet.down{opacity:.45;filter:grayscale(.7);}
+.unit .uBar.lw i{background:linear-gradient(90deg,#b8892a,#e0b95e);}
+.unit .uBar.petSp i{background:linear-gradient(90deg,#6a52b8,#a88cf0);}
+.unit .petLv{font-size:9px;color:var(--gold);border:1px solid rgba(224,185,94,.5);border-radius:3px;padding:0 3px;margin-left:2px;}
+.petUnit .figBox.petFig{width:96px;height:96px;overflow:hidden;border-radius:10px;background:rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;}
+.petUnit .figBox.petFig img,.petUnit .figBox.petFig>*{max-width:100%;max-height:100%;}
+/* 灵兽指令行：贴在技能栏顶部 */
+.petCmdRow{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:5px 4px 6px;margin-bottom:4px;border-radius:8px;background:rgba(224,185,94,.07);border:1px solid rgba(224,185,94,.22);}
+.petCmdRow .petCmdLabel{flex:0 0 auto;font-size:10px;color:var(--gold);margin-right:1px;white-space:nowrap;}
+.petCmdRow .petCmd{font-size:10px;padding:2px 5px;border-radius:5px;border:1px solid rgba(255,255,255,.16);color:var(--ink-dim);cursor:pointer;user-select:none;}
+.petCmdRow .petCmd.on{background:rgba(224,185,94,.22);border-color:rgba(224,185,94,.75);color:var(--gold);font-weight:700;}
+.petCmdRow .petCmd.swap{color:#9aa5f0;border-color:rgba(154,165,240,.45);}
+.petCmdRow .petCmd.off{opacity:.4;cursor:default;}
 /* v32.3 多敌：右侧敌人并列成一排，点击切换目标 */
 .enemyRow{position:absolute;right:2%;bottom:24px;display:flex;align-items:flex-end;gap:4px;}
 .enemyRow .unit{position:relative;left:auto;right:auto;bottom:0;width:126px;padding:4px 2px;border-radius:10px;cursor:pointer;
