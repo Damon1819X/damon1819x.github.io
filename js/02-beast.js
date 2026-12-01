@@ -76,6 +76,26 @@ const PET_SKILLS=[
   {id:"xunbao", name:"寻宝诀", tier:"玄", kind:"loot",   val:10, ds:"秘境灵石有 10% 概率提升一档"},
   {id:"huchao", name:"护巢诀", tier:"玄", kind:"egg",    val:2,  ds:"秘境出蛋率 +2 个百分点"},
   {id:"huajiao",name:"化蛟诀", tier:"天", kind:"legacy", val:50, ds:"该灵兽基础特性 ×1.5"},
+  /* ===== v34 主动技能（战斗指令，耗灵兽灵力） ===== */
+  {id:"lieshan", name:"裂山印", tier:"灵", act:true, type:"phys", target:"one", mult:1.9, cost:20, cd:2,
+   eff:[{k:"pierce",v:10,t:2}], ds:"单体物理 ×1.9，附加破甲 10%（2 回合）"},
+  {id:"zhenyue", name:"镇岳印", tier:"玄", act:true, type:"phys", target:"all", mult:0.85, cost:30, cd:3,
+   eff:[{k:"slow",v:20,t:2,ch:0.5}], ds:"全体物理 ×0.85，50% 概率减速 20%（2 回合）"},
+  {id:"chixiao", name:"赤霄焚野", tier:"玄", act:true, type:"magic", target:"all", mult:0.9, cost:30, cd:3,
+   eff:[{k:"burn",v:0.06,t:2}], ds:"全体法伤 ×0.9，附加灼烧 6% 灵兽攻击（2 回合）"},
+  {id:"jiuxiao", name:"九霄雷诀", tier:"灵", act:true, type:"magic", target:"one", mult:1.7, cost:25, cd:2,
+   eff:[{k:"stun",ch:0.2}], ds:"单体法伤 ×1.7，20% 概率眩晕 1 回合"},
+  {id:"canglan", name:"沧澜潮生", tier:"灵", act:true, type:"magic", target:"all", mult:0.85, cost:28, cd:3,
+   eff:[{k:"slow",v:25,t:2}], ds:"全体法伤 ×0.85，减速 25%（2 回合）"},
+  {id:"taixu", name:"太虚灵符", tier:"玄", act:true, type:"magic", target:"one", mult:1.5, cost:30, cd:3,
+   eff:[{k:"freeze",ch:0.3}], ds:"单体法伤 ×1.5，30% 概率冰冻 1 回合"},
+  /* ===== v34 被动技能（灵兽参战生效） ===== */
+  {id:"dianlang", name:"叠浪诀", tier:"凡", kind:"combo",   val:25, ds:"灵兽普攻 25% 概率追加一段（×0.6）"},
+  {id:"fengmang", name:"锋芒诀", tier:"灵", kind:"pcrit",   val:15, ds:"灵兽暴击率 +15%"},
+  {id:"yinxue",   name:"饮血诀", tier:"灵", kind:"plife",   val:15, ds:"灵兽造成伤害的 15% 转化为气血"},
+  {id:"zhenjia",  name:"震甲诀", tier:"凡", kind:"preflect",val:10, ds:"灵兽受击时反弹 10% 伤害"},
+  {id:"niepan",   name:"涅槃诀", tier:"玄", kind:"previve", val:50, ds:"灵兽力竭时 50% 涅槃，恢复 30% 气血（每场 1 次）"},
+  {id:"guyuan",   name:"固元诀", tier:"凡", kind:"php",     val:18, ds:"灵兽气血上限 +18%"},
 ];
 const PET_SKILL_BY_ID={}; PET_SKILLS.forEach(s=>PET_SKILL_BY_ID[s.id]=s);
 function petBookName(sid,lv){ const s=PET_SKILL_BY_ID[sid]; return (s?s.name:sid)+((lv||1)>1?("·"+["","一","二","三"][lv]+"阶"):""); }
@@ -85,9 +105,101 @@ function petBookObj(sid,lv){
 }
 const PET_BOOK_BY_ID={}; PET_SKILLS.forEach(s=>{ for(let lv=1;lv<=3;lv++){ const o=petBookObj(s.id,lv); PET_BOOK_BY_ID[o.id]=o; } });
 const PET_ITEM={lock:{name:"锁灵符",price:80000,ic:"🔒",ds:"锁定一个技能格，打书时不会被顶替"},wash:{name:"洗练石",price:30000,ic:"🧪",ds:"重掷一只灵兽的灵韵"}};
-/* 技能格：稀1-2→2、3-4→3、5-6→4、7-8→5、9-10→6；圣品 +1（上限 7） */
-function petSlotCap(b){ if(!b) return 0; const r=b.rarity||1; let n = r<=2?2 : r<=4?3 : r<=6?4 : r<=8?5 : 6; if(b.band==="圣") n++; return Math.min(7,n); }
+/* 技能格：稀1-2→3、3-4→4、5-6→5、7-8→6、9-10→7；圣品 +1（上限 8） */
+function petSlotCap(b){ if(!b) return 0; const r=b.rarity||1; let n = r<=2?3 : r<=4?4 : r<=6?5 : r<=8?6 : 7; if(b.band==="圣") n++; return Math.min(8,n); }
 function petAptMul(it){ const a=Math.max(0,Math.min(100,(it&&it.apt!=null)?it.apt:60)); return 0.85+0.30*a/100; }
+
+/* ===== 灵兽五维 / 五项资质 / 成长率（v34：向梦幻西游宠物面板靠拢） =====
+   等级随境界成长（Lv=10+5×境界，上限 60），每级 5 点潜能；面板按玩家战斗面板的
+   比例派生（避免高境界时绝对公式被指数成长甩开），再由资质/成长/加点放大。 */
+const PET_QUAL_KEYS=["atk","def","hp","mp","spd"];
+const PET_QUAL_CN={atk:"攻击资质",def:"防御资质",hp:"体力资质",mp:"法力资质",spd:"速度资质"};
+const PET_QUAL_RANGE={
+  凡:{atk:[500,900],  def:[450,850],  hp:[2800,3800], mp:[700,1300],  spd:[800,1100],  grow:[1.00,1.05]},
+  灵:{atk:[800,1250], def:[700,1200], hp:[3500,4600], mp:[1100,1900], spd:[1000,1350], grow:[1.05,1.15]},
+  圣:{atk:[1150,1650],def:[1000,1600],hp:[4300,5600], mp:[1600,2600], spd:[1200,1550], grow:[1.15,1.30]},
+};
+const PET_FIVE=["ti","mo","li","nai","min"];
+const PET_FIVE_CN={ti:"体质",mo:"魔力",li:"力量",nai:"耐力",min:"敏捷"};
+const PET_ELEM={eg1:"木",eg2:"土",eg3:"水",eg4:"火",eg5:"金",eg6:"风",eg7:"冰",eg8:"雷",eg9:"毒",eg10:"阴阳"};
+function petBandOf(it){ const b=NEW_BEAS_BY_ID[it&&it.id]; return (b&&b.band)||"凡"; }
+function petLevel(it){ return Math.min(60,10+Math.max(0,(typeof S!=="undefined"&&S)?S.realm:0)*5); }
+function petPointCap(it){ return petLevel(it)*5; }
+function petElemOf(it){ const b=NEW_BEAS_BY_ID[it&&it.id]; return (b&&PET_ELEM[b.egg])||"木"; }
+/* 资质/成长：灵韵越高，落点越靠区间上限；洗练会重掷 */
+function petQualRoll(it,deterministic){
+  const rg=PET_QUAL_RANGE[petBandOf(it)]||PET_QUAL_RANGE.凡;
+  const a=Math.max(0,Math.min(100,(it&&it.apt!=null)?it.apt:60));
+  const pick=(lo,hi)=>{ const t=deterministic?a/100:Math.max(0,Math.min(1,a/100*(0.80+Math.random()*0.30))); return Math.round(lo+(hi-lo)*t); };
+  it.qual={atk:pick(rg.atk[0],rg.atk[1]),def:pick(rg.def[0],rg.def[1]),hp:pick(rg.hp[0],rg.hp[1]),mp:pick(rg.mp[0],rg.mp[1]),spd:pick(rg.spd[0],rg.spd[1])};
+  it.grow=deterministic?+((rg.grow[0]+rg.grow[1])/2).toFixed(2):+(rg.grow[0]+Math.random()*(rg.grow[1]-rg.grow[0])).toFixed(2);
+  return it.qual;
+}
+function petDefaultPts(it){
+  const cap=petPointCap(it), b=NEW_BEAS_BY_ID[it&&it.id]||{type:"修"};
+  const w=b.type==="攻"?{ti:0.25,mo:0,li:0.55,nai:0.15,min:0.05}:{ti:0.42,mo:0.30,nai:0.18,min:0.10};
+  const pts={ti:0,mo:0,li:0,nai:0,min:0}; let used=0;
+  PET_FIVE.forEach(k=>{ pts[k]=Math.floor(cap*(w[k]||0)); used+=pts[k]; });
+  let rest=cap-used; const order=b.type==="攻"?["li","ti","nai","min","mo"]:["ti","mo","nai","min","li"]; let i=0;
+  while(rest>0){ pts[order[i%order.length]]++; rest--; i++; }
+  return pts;
+}
+function petEnsure(it){
+  if(!it) return it;
+  if(!it.qual||!it.qual.atk||!it.grow) petQualRoll(it,true);
+  if(!it.pts||!PET_FIVE.every(k=>typeof it.pts[k]==="number")) it.pts=petDefaultPts(it);
+  return it;
+}
+function petPtsUsed(it){ return PET_FIVE.reduce((s,k)=>s+((it&&it.pts&&it.pts[k])||0),0); }
+function petSkillVal(it,kind){
+  let sum=0;
+  ((it&&it.skills)||[]).forEach(sk=>{ const s=PET_SKILL_BY_ID[sk&&sk.sid]; if(s&&s.kind===kind) sum+=s.val*(1+0.5*((sk.lv||1)-1)); });
+  return sum;
+}
+function petPassiveFlags(it){
+  const b=NEW_BEAS_BY_ID[it&&it.id]||{};
+  const tr=(b.traits||{});
+  return {combo:petSkillVal(it,"combo"),crit:petSkillVal(it,"pcrit")+(tr.crit||0),lifesteal:petSkillVal(it,"plife"),
+    reflect:petSkillVal(it,"preflect"),revive:petSkillVal(it,"previve"),hpPct:petSkillVal(it,"php"),
+    atkP:petSkillVal(it,"atk"),redP:petSkillVal(it,"dmgR")+(tr.dmgR||0),critS:petSkillVal(it,"crit")};
+}
+/* 灵兽战斗面板：base 传玩家 battleAttrs() 可避免重复计算 */
+function petCombatPanel(it,base){
+  petEnsure(it);
+  const b=NEW_BEAS_BY_ID[it.id]||{name:"灵兽",band:"凡",type:"修"};
+  const lv=petLevel(it), capP=lv*5, used=Math.max(1,petPtsUsed(it));
+  const q=it.qual, g=(it.grow||1.05), pts=it.pts;
+  const p=base||battleAttrs();
+  const pas=petPassiveFlags(it);
+  let hpR=0.15+0.55*(pts.ti/used)*(q.hp/4000)*(g/1.1);
+  hpR*=(1+pas.hpPct/100);
+  const atkR=0.20+1.15*(pts.li/used)*(q.atk/1000)*(g/1.1);
+  let red=0.04+0.55*(pts.nai/used)*(q.def/950)*(g/1.1)+pas.redP/100;
+  const spd=40+Math.floor(260*(pts.min/(pts.min+90))*(q.spd/1200));
+  const pool=30+Math.floor(g*pts.mo*2.2)+Math.floor(lv*q.mp/1000*0.4);
+  const matk=Math.floor(p.atk*(0.15+1.1*(pts.mo/used)*(q.mp/1500)*(g/1.1)));
+  const actives=((it.skills)||[]).map(sk=>{ const s=PET_SKILL_BY_ID[sk&&sk.sid]; return (s&&s.act)?Object.assign({},s,{lv:sk.lv||1}):null; }).filter(Boolean);
+  return {lv,capP,used,remain:Math.max(0,capP-used),qual:q,grow:g,pts:pts,elem:petElemOf(it),
+    hpMax:Math.floor((p.hpMax||p.hp||100)*Math.max(0.12,Math.min(0.75,hpR))),
+    atk:Math.floor(p.atk*Math.max(0.10,Math.min(1.30,atkR))*(1+pas.atkP/100)),
+    matk:matk, red:Math.max(0,Math.min(0.35,red)), speed:spd, pool:pool, crit:Math.min(0.60,0.05+(pas.critS+pas.crit)/100),
+    actives, passives:pas};
+}
+function petAllocAdd(uid,key,delta){
+  const it=petByUid(uid); if(!it||PET_FIVE.indexOf(key)<0) return;
+  petEnsure(it); const cap=petPointCap(it), used=petPtsUsed(it);
+  if(delta>0&&used>=cap){ banner("潜能点已分配完（"+used+"/"+cap+"）"); return; }
+  it.pts[key]=Math.max(0,(it.pts[key]||0)+delta);
+  save(); renderTab();
+}
+function petAllocReset(uid){ const it=petByUid(uid); if(!it) return; it.pts=petDefaultPts(it); save(); renderTab(); }
+function petSetMain(uid){
+  const it=petByUid(uid); if(!it) return;
+  if(!(S.petActive||[]).includes(uid)){ if(S.petActive.length>=petCap()){ banner("出战/助威位已满，请先休战一只"); return; } S.petActive.push(uid); }
+  S.petActive=[uid].concat((S.petActive||[]).filter(u=>u!==uid));
+  logEvent("灵兽「"+((NEW_BEAS_BY_ID[it.id]||{}).name||"灵兽")+"」设为主战",'sys'); save(); renderTab();
+}
+function petMainUid(){ const act=petActiveUids(); for(const u of act){ const it=petByUid(u); if(it&&it.sat>0) return u; } return act[0]||null; }
 function petHasSkill(it,sid){ return !!((it&&it.skills)||[]).some(s=>s.sid===sid); }
 function petSkillSum(key){
   const cap=petCap(); if(cap<=0) return 0;
@@ -143,8 +255,10 @@ function petWash(uid){
   const base=40+(b.rarity||1)*4;
   const old=Math.round(it.apt||60);
   it.apt=Math.max(20,Math.min(100, Math.round(base+(Math.random()*24-12))));
-  logEvent("洗练「"+b.name+"」：灵韵 "+old+" → "+it.apt,'sys');
-  banner("洗练完成：灵韵 "+it.apt); save(); renderTab();
+  petQualRoll(it); it.pts=petDefaultPts(it);
+  const q=it.qual;
+  logEvent("洗练「"+b.name+"」：灵韵 "+old+" → "+it.apt+"，成长 "+it.grow+"，攻资 "+q.atk+"／体资 "+q.hp,'sys');
+  banner("洗练完成：灵韵 "+it.apt+" · 成长 "+it.grow); save(); renderTab();
 }
 function petMerge(uid, matUid){
   const a=petByUid(uid), m=petByUid(matUid); if(!a||!m||a.uid===m.uid) return;
@@ -158,6 +272,7 @@ function petMerge(uid, matUid){
   }
   const oldApt=Math.round(a.apt||60);
   a.apt=Math.max(20,Math.min(100, Math.round((a.apt||60)*0.6+(m.apt||60)*0.4+(Math.random()*10-2))));
+  petQualRoll(a); a.pts=petDefaultPts(a);
   S.pets=S.pets.filter(x=>x.uid!==m.uid); S.petActive=(S.petActive||[]).filter(u=>u!==m.uid);
   logEvent("合宠：「"+ba.name+"」吞噬「"+bm.name+"」，继承 "+got+" 门兽诀，灵韵 "+oldApt+" → "+a.apt,'sys');
   banner("合宠完成：继承 "+got+" 门兽诀 · 灵韵 "+a.apt); sound(720,.2); save(); renderTab();
@@ -258,7 +373,9 @@ function petCap(){ return S.realm<=0?0:S.realm===1?1:S.realm===2?2:3; }
 function petActiveUids(){ const cap=petCap(); return (S.petActive||[]).slice(0,cap); }
 /* 属性生效系数：亲密 40%→100% 线性（40%+60%×亲密/100）；饱食 0 时 ×0.5 */
 function petCoef(it){ const c=(0.4+0.6*Math.max(0,Math.min(100,it.int))/100)*petAptMul(it); return it.sat<=0?c*0.5:c; }
-/* 出战灵兽加成聚合：修炼型=修炼速度%、攻击型=战力%、圣品特性=灵气/会心/突破/减伤 */
+/* 出战灵兽加成聚合：修炼型=修炼速度%、攻击型=战力%、圣品特性=灵气/会心/突破/减伤
+   v34：灵兽改为独立参战单位，atk/dmgR/crit 三项只保留 20% 的「助威」加成给玩家，其余转入灵兽自身面板 */
+const PET_ASSIST_KEYS={atk:1,dmgR:1,hp:1,crit:1};
 function petSum(key){
   const cap=petCap(); if(cap<=0) return 0;
   const act=S.petActive||[]; let sum=0;
@@ -271,7 +388,8 @@ function petSum(key){
     else if(key==="cult"){ if(b.type==="修") sum+=b.attr*c; }
     else if(b.traits&&b.traits[key]) sum+=b.traits[key]*c;
   }
-  return sum+petSkillSum(key);   /* 兽诀加成 */
+  const total=sum+petSkillSum(key);   /* 兽诀加成 */
+  return PET_ASSIST_KEYS[key]?total*0.2:total;
 }
 /* 探索战斗胜利出蛋判定（设计 3.1）：区域基础出蛋率 + 层数×0.15%，封顶 10% */
 function maybeDropEgg(area, floor){
@@ -321,6 +439,7 @@ function hatchDone(slot){
   const it={uid:++S.uid, id:nb.id, sat:full?100:80, int:full?100:80, lastFeedAt:Date.now(), betrayAt:null,
     skills:[], locks:[], pity:[],
     apt:Math.max(20,Math.min(100, 40+(nb.rarity||1)*4+(band==="圣"?5:0)+Math.round((Math.random()*2-1)*8)))};
+  petQualRoll(it); it.pts=petDefaultPts(it);
   S.pets.push(it);
   if(!S.petDex[nb.id]) S.petDex[nb.id]=1;
   if(S.petActive.length<petCap()) S.petActive.push(it.uid);
