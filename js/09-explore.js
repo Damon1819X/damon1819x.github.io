@@ -121,7 +121,7 @@ function expLootToBag(){
   let rare=false; /* v31.22 稀有掉落判定 */
   S.exp.loot.forEach(it=>{
     if(it.kind==="mat"){ const mm=MATS_BY_ID[it.id]; if(mm&&(mm.rarity||1)>=6) rare=true; S.mats[it.id]=(S.mats[it.id]||0)+it.qty; }
-    else if(it.kind==="tres"){ if(isEquip(it.id)){ S.equip.push(newEquip(it.id)); } else { S.tres[it.id]=(S.tres[it.id]||0)+it.qty; } }
+    else if(it.kind==="tres"){ if(isEquip(it.id)){ S.equip.push(newEquip(it.id)); } else { S.tres[it.id]=(S.tres[it.id]||0)+it.qty; dexMark(it.id); } }
     else if(it.kind==="stone"){
       if(it.tier==="L")S.stoneL+=it.qty; else if(it.tier==="M")S.stoneM+=it.qty; else if(it.tier==="H")S.stoneH+=it.qty; else if(it.tier==="T")S.stoneT+=it.qty; else S.stoneG+=it.qty;
     }
