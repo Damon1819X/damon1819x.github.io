@@ -23,6 +23,10 @@ body{background:var(--bg);color:var(--ink);font-family:"PingFang SC","Microsoft 
 #topbar .val.mystic{color:var(--mystic);}
 #topbar .spacer{flex:1;}
 #settingsBtn,#manualBtn,#qqGroupBtn{background:var(--panel2);border:1px solid var(--line);color:var(--ink);padding:7px 12px;border-radius:8px;cursor:pointer;font-size:13px;}
+/* 手册标题栏内的「图鉴」入口按钮 */
+#codexBtn{background:rgba(142,124,240,.16);border:1px solid rgba(142,124,240,.45);color:var(--ink);padding:3px 10px;margin-left:8px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;line-height:1.6;vertical-align:middle;transition:background .15s,box-shadow .15s;}
+#codexBtn:hover{background:rgba(142,124,240,.3);}
+#codexBtn.on{background:rgba(154,165,240,.34);border-color:rgba(224,185,94,.65);color:#fff;font-weight:700;box-shadow:0 0 0 1px rgba(224,185,94,.35);}
 #curbar{grid-column:1/4;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;}
 #curbar .cur{display:flex;flex-direction:column;font-size:11px;color:var(--ink-dim);}
 #curbar .cur b{font-size:13px;color:var(--ink);}
