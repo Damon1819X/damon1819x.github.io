@@ -641,7 +641,7 @@ function renderPets(body){
   /* 顶部标签页 */
   const bar=document.createElement("div");bar.className="craftBar";
   [["yard","🐾 兽栏"],["egg","🥚 蛋仓孵化"],["train","📜 培养·兽诀"]].forEach(p=>{
-    const b=buyBtn(true,()=>{ petTab=p[0]; render(); },p[1]);
+    const b=buyBtn(true,()=>{ petTab=p[0]; renderTab(); },p[1]);
     if(petTab===p[0]) b.classList.add("active");
     bar.appendChild(b);
   });
@@ -659,19 +659,17 @@ function renderPets(body){
 /* ---------- 兽栏 ---------- */
 function renderPetsYard(body,cap){
   const hint=document.createElement("div");hint.className="hint";
-  hint.innerHTML="出战上限按境界解锁（筑基 1 / 金丹 2 / 元婴及以上 3）；出战灵兽按<b>亲密</b>折算加成（饱食归零时再打五折）。点「培养」可打书、洗练、合宠；饱食/亲密归零会进入叛变倒计时，<b>喂食</b>可重置。";
+  hint.innerHTML="出战位按境界解锁（筑基 1 / 金丹 2 / 元婴及以上 3）：<b>第一位为主战灵兽</b>，会以独立单位进入战斗；其余为助威（仅保留 20% 面板加成）。灵兽有等级、五维潜能点、五项资质与成长率，点「加点」分配潜能，点「培养」打书/洗练/合宠。";
   body.appendChild(hint);
   const vs=document.createElement("div");vs.className="sectionTitle";vs.textContent="兽栏（"+(S.pets||[]).length+"/50）· 出战上限 "+cap+"（当前出战 "+(S.petActive||[]).length+"）";body.appendChild(vs);
   if(!S.pets.length){ const e=document.createElement("div");e.className="hint";e.textContent="尚无灵兽。到「蛋仓孵化」页孵化灵兽蛋，或炼化重复灵兽获取精魄。";body.appendChild(e); }
+  let pBase=null; try{ pBase=battleAttrs(); }catch(e){}
   (S.pets||[]).forEach((it,i)=>{
     const b=NEW_BEAS_BY_ID[it.id]; if(!b) return;
     const bandC={凡:"var(--ink-dim)",灵:"var(--jade)",圣:"#e0b95e"}[b.band];
     const active=(S.petActive||[]).indexOf(it.uid)>=0;
-    const c=petCoef(it);
-    const effParts=[];
-    if(b.type==="攻")effParts.push("战力 +"+Math.round(b.attr*c)+"%"); else effParts.push("修炼 +"+Math.round(b.attr*c)+"%");
-    if(b.extra&&b.extra.atk)effParts.push("战力 +"+Math.round(b.extra.atk*c)+"%");
-    if(b.traits){ if(b.traits.ess)effParts.push("灵气 +"+Math.round(b.traits.ess*c)+"%"); if(b.traits.crit)effParts.push("会心 +"+Math.round(b.traits.crit*c)+"%"); if(b.traits.brk)effParts.push("突破 +"+Math.round(b.traits.brk*c)+"%"); if(b.traits.dmgR)effParts.push("减伤 +"+Math.round(b.traits.dmgR*c)+"%"); }
+    const main=active&&petMainUid()===it.uid;
+    const pn=petCombatPanel(it,pBase);
     let skHtml='<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">';
     const _cap=petSlotCap(b);
     for(let si=0;si<_cap;si++){
@@ -682,20 +680,35 @@ function renderPetsYard(body,cap){
       const txt=sk?(s.name+(sk.lv>1?(" "+sk.lv+"阶"):"")+((it.locks||[])[si]?" 🔒":"")):"＋";
       skHtml+='<span class="'+cls+'"'+(bd?' style="border-color:'+bd+'"':'')+'>'+txt+'</span>';
     }
-    skHtml+='<span class="skSlot" style="border-color:#9aa5f0">灵韵 '+Math.round(it.apt||60)+'</span></div>';
+    skHtml+='</div>';
+    const q=pn.qual;
+    const qualHtml='<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;font-size:10px;color:var(--ink-dim)">'
+      +'<span class="skSlot" style="border-color:#9aa5f0">攻资 '+q.atk+'</span>'
+      +'<span class="skSlot" style="border-color:#9aa5f0">防资 '+q.def+'</span>'
+      +'<span class="skSlot" style="border-color:#9aa5f0">体资 '+q.hp+'</span>'
+      +'<span class="skSlot" style="border-color:#9aa5f0">法资 '+q.mp+'</span>'
+      +'<span class="skSlot" style="border-color:#9aa5f0">速资 '+q.spd+'</span>'
+      +'<span class="skSlot" style="border-color:#e0b95e">成长 '+pn.grow+'</span>'
+      +'<span class="skSlot" style="border-color:#45d0a0">潜能 '+pn.used+'/'+pn.capP+'</span></div>';
+    const statHtml='<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;font-size:11px;color:var(--ink-dim)">'
+      +'<span>气血 <b style="color:var(--ink)">'+pn.hpMax+'</b></span><span>攻击 <b style="color:var(--ink)">'+pn.atk+'</b></span>'
+      +'<span>法伤 <b style="color:var(--ink)">'+pn.matk+'</b></span><span>减伤 <b style="color:var(--ink)">'+Math.round(pn.red*100)+'%</b></span>'
+      +'<span>速度 <b style="color:var(--ink)">'+pn.speed+'</b></span><span>灵力 <b style="color:var(--ink)">'+pn.pool+'</b></span></div>';
     const item=document.createElement("div");item.className="item petCard";
     const betray=it.betrayAt?("　<span style='color:#d9534f'>⚠ 叛变倒计时 "+Math.max(1,Math.ceil((it.betrayAt-Date.now())/3600000))+" 小时</span>"):"";
     item.innerHTML=`<div class="ic petIc">${petArtHtml(b)}</div><div class="body">
-      <div class="nm">${b.name} <span class="cat" style="color:${bandC}">${b.band}品·稀${b.rarity}</span> ${active?'<span style="font-size:11px;color:var(--gold)">[出战]</span>':''}</div>
-      <div class="ds">${b.type==="攻"?"攻击型":"修炼型"} · ${petTraitText(b)}${betray}</div>
+      <div class="nm">${b.name} <span class="cat" style="color:${bandC}">${b.band}品·稀${b.rarity}</span> ${active?'<span style="font-size:11px;color:var(--gold)">['+(main?"主战":"助威")+']</span>':''}</div>
+      <div class="ds">${b.type==="攻"?"攻击型":"修炼型"} · Lv${pn.lv} · ${petTraitText(b)}${betray}</div>
+      ${statHtml}${qualHtml}${skHtml}
       <div style="display:flex;gap:8px;margin-top:4px;font-size:11px;color:var(--ink-dim)"><span>饱食 <span id="petSat${i}">${Math.floor(it.sat)}</span>/100</span><span>亲密 <span id="petInt${i}">${Math.floor(it.int)}</span>/100</span></div>
       <div style="height:6px;background:var(--panel);border:1px solid var(--line);border-radius:3px;margin:2px 0"><div id="petSatBar${i}" style="height:100%;width:${it.sat}%;background:linear-gradient(90deg,#45d0a0,#e0b95e);border-radius:3px"></div></div>
       <div style="height:6px;background:var(--panel);border:1px solid var(--line);border-radius:3px"><div id="petIntBar${i}" style="height:100%;width:${it.int}%;background:linear-gradient(90deg,#4aa8ff,#9aa5f0);border-radius:3px"></div></div>
-      ${skHtml}
     </div>`;
     const bw2=document.createElement("div");bw2.className="petBtns";
     if(PET_VID[it.id]) bw2.appendChild(buyBtn(true,()=>playPetVideo(it.id),"▶ 动态"));
     bw2.appendChild(buyBtn(true,()=>togglePetActive(it.uid),active?"休战":"出战"));
+    if(active&&!main) bw2.appendChild(buyBtn(true,()=>petSetMain(it.uid),"主战"));
+    bw2.appendChild(buyBtn(true,()=>openPetAlloc(it.uid),"加点"));
     bw2.appendChild(buyBtn(true,()=>openPetForge(it.uid),"培养"));
     bw2.appendChild(buyBtn(true,()=>feedPickModal(it.uid),"喂食"));
     bw2.appendChild(buyBtn(true,()=>refinePet(it.uid),"炼化 · 得"+b.rarity+"精魄"));
@@ -703,6 +716,44 @@ function renderPetsYard(body,cap){
     item.appendChild(bw2);
     body.appendChild(item);
   });
+}
+/* ---------- 灵兽加点 ---------- */
+function openPetAlloc(uid){
+  const it=petByUid(uid); if(!it) return;
+  petEnsure(it);
+  const mask=document.createElement("div");mask.className="eqPickMask";
+  mask.onclick=ev=>{ if(ev.target===mask) mask.remove(); };
+  const box=document.createElement("div");box.className="eqPickBox";box.style.width="min(520px,94vw)";
+  const paint=()=>{
+    box.innerHTML="";
+    const pn=petCombatPanel(it);
+    const b=NEW_BEAS_BY_ID[it.id]||{name:"灵兽"};
+    const hd=document.createElement("div");hd.className="eqTitle";
+    hd.textContent="加点「"+b.name+"」 · Lv"+pn.lv+" · 潜能 "+(pn.capP-pn.remain)+"/"+pn.capP;
+    box.appendChild(hd);
+    const tip=document.createElement("div");tip.className="hint";tip.style.cssText="font-size:11px;margin:2px 0 8px";
+    tip.textContent="体质→气血，力量→攻击，耐力→减伤，敏捷→速度，魔力→灵力/法伤。点击 + 分配 1 点，- 退回。";
+    box.appendChild(tip);
+    PET_FIVE.forEach(k=>{
+      const row=document.createElement("div");row.style.cssText="display:flex;align-items:center;gap:8px;margin:4px 0";
+      const nm=document.createElement("span");nm.style.cssText="width:74px;font-size:12px";nm.textContent=PET_FIVE_CN[k];
+      const val=document.createElement("span");val.style.cssText="width:44px;text-align:right;font-size:12px;color:var(--gold)";val.textContent=it.pts[k]||0;
+      const mn=document.createElement("button");mn.textContent="-";mn.style.cssText="width:30px";
+      mn.onclick=()=>{ petAllocAdd(it.uid,k,-1); paint(); };
+      const pl=document.createElement("button");pl.textContent="+";pl.style.cssText="width:30px";
+      pl.onclick=()=>{ petAllocAdd(it.uid,k,1); paint(); };
+      row.appendChild(nm);row.appendChild(mn);row.appendChild(val);row.appendChild(pl);
+      box.appendChild(row);
+    });
+    const st=document.createElement("div");st.className="hint";st.style.cssText="font-size:11px;margin-top:8px";
+    st.textContent="当前面板：气血 "+pn.hpMax+" · 攻击 "+pn.atk+" · 法伤 "+pn.matk+" · 减伤 "+Math.round(pn.red*100)+"% · 速度 "+pn.speed+" · 灵力 "+pn.pool;
+    box.appendChild(st);
+    const ops=document.createElement("div");ops.style.cssText="display:flex;gap:6px;margin-top:10px";
+    const rs=document.createElement("button");rs.textContent="按定位重置";rs.onclick=()=>{ petAllocReset(it.uid); paint(); };
+    const cl=document.createElement("button");cl.textContent="关闭";cl.onclick=()=>mask.remove();
+    ops.appendChild(rs);ops.appendChild(cl);box.appendChild(ops);
+  };
+  paint(); mask.appendChild(box); document.body.appendChild(mask);
 }
 /* ---------- 蛋仓孵化 ---------- */
 function renderPetsEgg(body){
@@ -756,7 +807,7 @@ function renderPetsEgg(body){
 /* ---------- 培养 · 兽诀 ---------- */
 function renderPetsTrain(body){
   const hint=document.createElement("div");hint.className="hint";
-  hint.innerHTML="兽诀共 13 种（凡/灵/玄/天）。在「兽栏」点灵兽的「培养」→「打入」：<b>空格必成</b>，<b>满格随机顶替一格</b>（同名不重复）；<b>锁灵符</b>可保护一格，同一格连续被顶 3 次后自动保底。<b>洗练石</b>重掷灵韵（资质），<b>合宠</b>可继承材料兽最多 2 门兽诀。两本同阶同名兽诀可升阶（效果 ×1.5 / ×2）。";
+  hint.innerHTML="兽诀共 "+(PET_SKILLS.length)+" 种（凡/灵/玄/天；含 "+"主动"+PET_SKILLS.filter(s=>s.act).length+" 种、被动"+PET_SKILLS.filter(s=>s.kind).length+" 种）。"+"在「兽栏」点灵兽的「培养」→「打入」：<b>空格必成</b>，<b>满格随机顶替一格</b>（同名不重复）；<b>锁灵符</b>可保护一格，同一格连续被顶 3 次后自动保底。<b>洗练石</b>重掷灵韵/资质/成长（并重置加点），<b>合宠</b>可继承材料兽最多 2 门兽诀。两本同阶同名兽诀可升阶（效果 ×1.5 / ×2）。主动技能只在该灵兽作为主战独立参战时使用。";
   body.appendChild(hint);
   /* 道具购买 */
   const shop=document.createElement("div");shop.className="hint";shop.style.cssText="display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap";
