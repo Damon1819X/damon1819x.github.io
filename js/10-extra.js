@@ -366,6 +366,12 @@ const MANUAL_SECTIONS=[
     {h:"合宠与升阶", b:"「培养」里可选另一只灵兽<b>合宠</b>：主兽保留自身技能，随机继承材料兽最多 2 门（格子够时），材料兽消失；新灵韵 = 主兽 60% + 材料 40% 再浮动。两本<b>同阶同名</b>兽诀可升阶（1→2→3 阶），效果分别 ×1.5、×2。"},
     {h:"炼化与放生", b:"重复灵兽可『炼化』得精魄（数量=稀有度，图鉴保留）；『放生』返还 稀有度×(1 上品+100 下品)。精魄可用于温养任意蛋（+1）或出售（1 上品/枚）。"},
   ]},
+  {t:"图鉴", ic:"📖", codex:true, secs:[
+    {h:"收录范围", b:"共 4 类：<b>装备</b>（炼器 28 件）、<b>成品</b>（符箓 / 丹药 / 阵法）、<b>灵兽蛋</b>（10 种）、<b>灵兽</b>（30 只）。可切换分类、搜索关键字、只看已得。"},
+    {h:"稀有度与境界", b:"稀 1-3 对应炼气 / 筑基 / 金丹；稀 4-6 对应元婴 / 化神 / 炼虚；稀 7-9 对应合体 / 大乘 / 渡劫；稀 10 对应真仙。同一套 4 件里，数值随稀有度递增。"},
+    {h:"已得标记", b:"卡片右上角是稀有度与对应境界，左上角「已得 / 未得」；右上角「持有 N」为当前数量（件 / 枚 / 只）。曾获得但已用掉、卖出或炼化的会永久点亮；灵兽以「孵化过」为准，蛋以「开出过该蛋池灵兽」为准。"},
+    {h:"图鉴用途", b:"查属性、稀有度、效果与出处：装备看部位与六维加成，符/丹/阵看效果与层数上限，蛋看偏好材料、孵化时长与凡/灵/圣概率，灵兽看品阶、类型、加成与特性。"},
+  ]},
   {t:"成就", ic:"🏆", secs:[
     {h:"领取制", b:"达成条件后需在「成就」页手动点『领取』，不会自动发放。红色小圆点表示有待领取。"},
     {h:"可多次领取", b:"境界突破（每重一次）、一朝飞升（每次飞升）、碎片盈身/问道长生（按累计碎片档位）、灵气如潮（按产量档位）、各强化设施/修行升级里程碑（每 50 级一次）。"},
@@ -391,6 +397,149 @@ const MANUAL_SECTIONS=[
     {h:"反馈", b:"顶栏「QQ群」按钮可一键复制群号 1128330622，问题、建议、存档都可以在群里反馈。"},
   ]},
 ];
+/* ================================================================
+   图鉴（装备 / 成品→符·丹·阵 / 灵兽蛋 / 灵兽）
+   ================================================================ */
+const CODEX_REALM=[null,"炼气","筑基","金丹","元婴","化神","炼虚","合体","大乘","渡劫","真仙"];
+const CODEX_TABS=[
+  {id:"eq",  t:"装备",   ic:"🛡️"},
+  {id:"fu",  t:"符箓",   ic:"🧧"},
+  {id:"dan", t:"丹药",   ic:"⚗️"},
+  {id:"zhen",t:"阵法",   ic:"⛩️"},
+  {id:"egg", t:"灵兽蛋", ic:"🥚"},
+  {id:"pet", t:"灵兽",   ic:"🐉"},
+];
+const CODEX_CAT={eq:"炼器",fu:"制符",dan:"炼丹",zhen:"阵法"};
+let codexTab=0, codexQ="", codexOwnedOnly=false;
+function codexEsc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function codexRarity(o){ if(o&&o.rarity) return o.rarity; const r=REC_BY_ID[o&&o.id]; return (r&&r.rarity)||1; }
+function codexColor(n){ return n>=10?"#e0b95e":(n>=7?"#b473e6":(n>=4?"#5b9be0":"#8ec99a")); }
+function codexList(tabId){
+  if(tabId==="egg") return EGGS.slice();
+  if(tabId==="pet") return NEW_BEAS.slice();
+  const c=CRAFT.find(x=>x.cat===CODEX_CAT[tabId]);
+  if(!c) return [];
+  // 装备图鉴只收"有穿戴部位"的成品；木傀等傀儡类不计入装备
+  if(tabId==="eq") return c.rec.filter(r=>!!r.slot);
+  return c.rec.slice();
+}
+function codexHave(tabId,o){
+  if(tabId==="eq") return equipCount(o.id);
+  if(tabId==="egg") return (S.eggs||[]).filter(e=>e.id===o.id).length+(S.hatch||[]).filter(h=>h&&h.id===o.id).length;
+  if(tabId==="pet") return (S.pets||[]).filter(x=>x.id===o.id).length;
+  return (S.tres&&S.tres[o.id])||0;
+}
+function codexOwned(tabId,o,have){
+  if(have>0) return true;
+  if(S.dex&&S.dex[o.id]) return true;
+  if(tabId==="egg"){ const e=EGG_BY_ID[o.id]; if(e&&(e.pool||[]).some(pid=>S.petDex&&S.petDex[pid])) return true; }
+  if(tabId==="pet"&&S.petDex&&S.petDex[o.id]) return true;
+  return false;
+}
+function codexMeta(tabId,o){
+  const p=[];
+  if(tabId==="eq"){
+    p.push("部位："+((typeof SLOT_NAMES!=="undefined"&&SLOT_NAMES[o.slot])||o.slot||"—"));
+    [["atk","战力"],["hp","气血"],["ess","灵气"],["crit","会心"],["brk","突破"],["dmgR","减伤"]]
+      .forEach(x=>{ if(o[x[0]]) p.push("<b>"+x[1]+" +"+o[x[0]]+"%</b>"); });
+    if(o.value) p.push("价值 "+priceLText(splitPriceL(o.value)));
+  } else if(tabId==="egg"){
+    p.push("偏好材料："+o.pref+" · 孵化 "+Math.round((o.hatchSec||0)/3600)+" 小时");
+    const pr=o.probs||{};
+    const rg=k=>{ const a=pr[k]||[0,0]; return a[0]+"%→"+a[1]+"%"; };
+    p.push("凡品 "+rg("fan")+" · 灵品 "+rg("ling")+" · 圣品 "+rg("sheng")+"（基础→满温养）");
+    if(o.pool&&o.pool.length) p.push("可出："+o.pool.map(pid=>NEW_BEAS_BY_ID[pid]?NEW_BEAS_BY_ID[pid].name:pid).join(" / "));
+  } else if(tabId==="pet"){
+    p.push("品阶："+o.band+"品 · 类型："+(o.type==="修"?"修炼型":"攻击型")+" · 稀有 "+o.rarity);
+    p.push((o.type==="修"?"<b>修炼速度":"<b>战力")+" +"+(o.attr||0)+"%</b>");
+    const tn={ess:"灵气",crit:"会心",brk:"突破",dmgR:"减伤"};
+    const tr=o.traits||{}; Object.keys(tr).forEach(k=>{ if(tr[k]) p.push("<b>"+(tn[k]||k)+" +"+tr[k]+"%</b>"); });
+    if(o.extra&&o.extra.atk) p.push("<b>战力 +"+o.extra.atk+"%</b>");
+    const egg=EGG_BY_ID[o.egg]; if(egg) p.push("源自 "+egg.name);
+  } else {
+    p.push("成品 · "+CODEX_CAT[tabId]);
+    const ef=effText(o); if(ef) p.push(ef);
+    if(o.value) p.push("价值 "+priceLText(splitPriceL(o.value)));
+  }
+  return p;
+}
+function codexCard(tab,o){
+  const have=codexHave(tab.id,o), owned=codexOwned(tab.id,o,have);
+  const rar=codexRarity(o), col=codexColor(rar);
+  const lines=codexMeta(tab.id,o).map(x=>'<div style="font-size:12px;color:var(--ink-dim);line-height:1.65">'+x+"</div>").join("");
+  const ds=o.ds?'<div style="font-size:11.5px;color:rgba(200,200,215,.45);margin-top:3px;line-height:1.5">'+codexEsc(o.ds)+"</div>":"";
+  const unit=tab.id==="pet"?" 只":(tab.id==="eq"?" 件":" 枚");
+  return '<div style="background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);border-left:3px solid '+col+';border-radius:9px;padding:9px 11px;'+(owned?"":"opacity:.45;filter:grayscale(.35)")+'">'
+    +'<div style="display:flex;align-items:center;gap:6px">'
+      +'<span style="font-size:17px">'+(o.ic||"❔")+'</span>'
+      +'<span style="font-weight:700;font-size:13.5px;color:var(--ink,#e8e8ee)">'+codexEsc(o.name)+'</span>'
+      +'<span style="margin-left:auto;font-size:10.5px;color:'+col+';border:1px solid '+col+'55;border-radius:6px;padding:0 5px;white-space:nowrap">稀'+rar+' · '+(CODEX_REALM[rar]||"")+'</span>'
+    +"</div>"
+    +'<div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--ink-dim);margin:3px 0 5px">'
+      +(owned?'<span style="color:'+col+'">✔ 已得</span>':'<span>未得</span>')
+      +'<span style="opacity:.6">｜</span><span>持有 <b style="color:var(--ink,#e8e8ee)">'+fmt(have)+unit+'</b></span>'
+    +"</div>"+lines+ds+"</div>";
+}
+function renderCodex(box){
+  const all=codexList(CODEX_TABS[codexTab].id);
+  const ownedN=all.filter(o=>codexOwned(CODEX_TABS[codexTab].id,o,codexHave(CODEX_TABS[codexTab].id,o))).length;
+  // 分类切换
+  const tabs=document.createElement("div");
+  tabs.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px";
+  CODEX_TABS.forEach((t,i)=>{
+    const b=document.createElement("button");
+    const on=i===codexTab;
+    b.innerHTML=t.ic+" "+t.t+" <span style=\"opacity:.6;font-size:11px\">"+codexList(t.id).length+"</span>";
+    b.style.cssText="padding:5px 10px;border-radius:8px;font-size:12.5px;cursor:pointer;border:1px solid "+(on?"rgba(154,165,240,.8)":"var(--line,rgba(255,255,255,.12))")
+      +";background:"+(on?"rgba(154,165,240,.25)":"rgba(255,255,255,.03)")+";color:"+(on?"#fff":"var(--ink-dim,#aaa)")+";font-weight:"+(on?"700":"400");
+    b.addEventListener("click",()=>{ codexTab=i; renderManual(); });
+    tabs.appendChild(b);
+  });
+  box.appendChild(tabs);
+  // 工具条：搜索 / 只看已得 / 统计
+  const bar=document.createElement("div");
+  bar.style.cssText="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap";
+  const q=document.createElement("input");
+  q.id="codexSearch"; q.type="search"; q.placeholder="搜索名称 / 效果 / 材料…"; q.value=codexQ;
+  q.style.cssText="flex:1;min-width:160px;box-sizing:border-box;padding:5px 9px;border-radius:7px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:12px;outline:none";
+  q.addEventListener("input",()=>{ codexQ=q.value.trim(); renderManual(); const e=$("codexSearch"); if(e){ e.focus(); try{ e.setSelectionRange(e.value.length,e.value.length); }catch(err){} } });
+  bar.appendChild(q);
+  const ob=document.createElement("button");
+  ob.textContent=codexOwnedOnly?"☑ 只看已得":"☐ 只看已得";
+  ob.style.cssText="padding:5px 9px;border-radius:7px;font-size:12px;cursor:pointer;border:1px solid var(--line,rgba(255,255,255,.12));background:"+(codexOwnedOnly?"rgba(154,165,240,.25)":"rgba(255,255,255,.03)")+";color:var(--ink,#e8e8ee)";
+  ob.addEventListener("click",()=>{ codexOwnedOnly=!codexOwnedOnly; renderManual(); });
+  bar.appendChild(ob);
+  const stat=document.createElement("span");
+  stat.style.cssText="font-size:11.5px;color:var(--ink-dim)";
+  stat.innerHTML="本类共 <b>"+all.length+"</b> 种 · 已得 <b>"+ownedN+"</b> 种";
+  bar.appendChild(stat);
+  box.appendChild(bar);
+  // 列表
+  const tab=CODEX_TABS[codexTab];
+  const kws=codexQ.toLowerCase().split(/\s+/).filter(Boolean);
+  let list=all.filter(o=>{
+    const txt=[o.name,o.ds||"",codexMeta(tab.id,o).join(" ")].join(" ").replace(/<[^>]+>/g,"").toLowerCase();
+    if(kws.length&&!kws.every(k=>txt.indexOf(k)>=0)) return false;
+    if(codexOwnedOnly&&!codexOwned(tab.id,o,codexHave(tab.id,o))) return false;
+    return true;
+  });
+  list.sort((a,b)=>(codexRarity(a)-codexRarity(b))||((a.value||0)-(b.value||0)));
+  if(!list.length){
+    const e=document.createElement("div");
+    e.style.cssText="font-size:12px;color:var(--ink-dim);padding:10px 4px";
+    e.textContent="没有匹配的条目，换个关键词或关掉「只看已得」。";
+    box.appendChild(e);
+    return;
+  }
+  const grid=document.createElement("div");
+  grid.style.cssText="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px";
+  list.forEach(o=>{
+    const d=document.createElement("div");
+    d.innerHTML=codexCard(tab,o);
+    grid.appendChild(d);
+  });
+  box.appendChild(grid);
+}
 let manualIdx=0, manualQuery="";
 function manualPlain(s){ return (s.t+" "+s.secs.map(x=>x.h+" "+x.b).join(" ")).replace(/<[^>]+>/g,""); }
 function manualMatch(s,q){
@@ -427,10 +576,15 @@ function renderManual(){
     nav.appendChild(nv);
   });
   const s=MANUAL_SECTIONS[manualIdx];
+  const ps=$("manualSect"); if(ps) ps.textContent=s.codex?" › 图鉴":"";
+  const cb=$("codexBtn"); if(cb){ if(s.codex) cb.classList.add("on"); else cb.classList.remove("on"); }
   const head=document.createElement("div");
   head.innerHTML='<div style="font-size:16px;font-weight:800">'+s.ic+" "+s.t+'</div>'
-    +'<div style="font-size:11px;color:var(--ink-dim);margin:2px 0 8px">第 '+(manualIdx+1)+" / "+MANUAL_SECTIONS.length+" 节 · 共 "+s.secs.length+" 条 · 可用 ← → 翻页、Esc 关闭</div>";
+    +'<div style="font-size:11px;color:var(--ink-dim);margin:2px 0 8px">第 '+(manualIdx+1)+" / "+MANUAL_SECTIONS.length+" 节 · "
+    +(s.codex?("图鉴共 "+CODEX_TABS.reduce((a,t)=>a+codexList(t.id).length,0)+" 种"):("共 "+s.secs.length+" 条"))
+    +" · 可用 ← → 翻页、Esc 关闭</div>";
   box.appendChild(head);
+  if(s.codex){ renderCodex(box); return; }
   s.secs.forEach((sec,si)=>{
     const d=document.createElement("div");
     d.style.cssText="margin:8px 0;padding:10px 12px;background:rgba(255,255,255,.04);border-left:3px solid var(--mystic,#8e7cf0);border-radius:8px";
@@ -440,6 +594,14 @@ function renderManual(){
   });
 }
 $("manualBtn").addEventListener("click",()=>{ manualIdx=0; manualQuery=""; renderManual(); $("manualOverlay").classList.add("show"); });
+/* 手册标题栏「📖 图鉴」：从任意章节一键跳转图鉴 */
+const __codexBtn=$("codexBtn");
+if(__codexBtn) __codexBtn.addEventListener("click",()=>{
+  const ci=MANUAL_SECTIONS.findIndex(x=>x.codex);
+  manualIdx=ci<0?0:ci; manualQuery=""; renderManual();
+  const b=$("manualBody"); if(b) b.scrollTop=0;
+  $("manualOverlay").classList.add("show");
+});
 document.addEventListener("keydown",e=>{
   const ov=$("manualOverlay"); if(!ov||!ov.classList.contains("show")) return;
   const tg=e.target||{}; if(tg.tagName==="INPUT"||tg.tagName==="TEXTAREA"||tg.tagName==="SELECT") return;
