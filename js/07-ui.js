@@ -488,7 +488,7 @@ function rollSubstats(id){
   }
   return sub;
 }
-function newEquip(id){ return {uid:++S.uid,id,sub:rollSubstats(id)}; }
+function newEquip(id){ dexMark(id); return {uid:++S.uid,id,sub:rollSubstats(id)}; }
 function eqSubSum(k){ return equippedItems().reduce((a,it)=>{ if(!it.sub) return a; let s=0; it.sub.forEach(x=>{ if(x.k===k)s+=x.v; }); return a+s; },0); }
 function eqResSum(e){ return equippedItems().reduce((a,it)=>{ if(!it.sub) return a; let s=0; it.sub.forEach(x=>{ if(x.k==="res"&&x.e===e)s+=x.v; }); return a+s; },0); }
 function subText(it){
@@ -1183,7 +1183,7 @@ function refreshShop(now){
   S.shop={list, until:now+10*60*1000};
 }
 function shopItem(id){ const _bk=PET_BOOK_BY_ID[id]; if(_bk) return {kind:"book",obj:_bk}; const m=MATS_BY_ID[id]; if(m) return {kind:"mat",obj:m}; const g=GONGFAS.find(x=>x.id===id); if(g) return {kind:"gong",obj:g}; const s=SPELLS_BY_ID[id]; if(s) return {kind:"skill",obj:s}; const r=REC_BY_ID[id]; if(r) return {kind:"tres",obj:r}; return null; }
-function buyShop(entry){ if(!entry||entry.stock<=0) return; const it=shopItem(entry.id); if(!it) return; const p=splitPriceL(it.obj.value); if(!canPayL(p)&&!canPayAutoL(it.obj.value)){ logEvent("灵石不足（可自动以高品折低品支付，或先至「灵石兑换」低换高凑齐），无法购买「"+it.obj.name+"」。",'warn'); return; } if(it.kind==="skill"){ if((S.skills||[]).includes(entry.id)){ logEvent("已习得「"+it.obj.name+"」，无需重复购买",'dim'); return; } const rEl=S.root?rootSpellElems(S.root):[]; if(!rEl.includes(it.obj.elem)){ logEvent("「"+it.obj.name+"」属"+it.obj.elem+"灵根，与自身灵根（"+(S.root?S.root.name:"未定")+"）不符，无法修炼",'warn'); return; } if(!payL(p)) payAutoL(it.obj.value); entry.stock--; S.skills.push(entry.id); logEvent("购得并习得「"+it.obj.name+"」（"+it.obj.elem+"·"+(it.obj.type==="shen"?"身法":"灵根法术")+"）· 可至战前技能槽装备",'sys','trade'); sound(520,.15); save(); render(); return; } if(it.kind==="book"){ if(!payL(p)) payAutoL(it.obj.value); entry.stock--; S.books.push({sid:it.obj.bookSid,lv:it.obj.bookLv||1}); logEvent("于坊市购得兽诀「"+it.obj.name+"」",'sys','trade'); sound(520,.15); save(); render(); return; } if(!payL(p)) payAutoL(it.obj.value); entry.stock--; if(it.kind==="mat"){ S.mats[entry.id]=(S.mats[entry.id]||0)+1; } else { S.tres[entry.id]=(S.tres[entry.id]||0)+1; } logEvent("于坊市购入「"+it.obj.name+"」（-"+priceLText(p)+"）",'sys','trade'); sound(520,.15); save(); render(); }/* ============ 拍卖会（坊市子项）============ */
+function buyShop(entry){ if(!entry||entry.stock<=0) return; const it=shopItem(entry.id); if(!it) return; const p=splitPriceL(it.obj.value); if(!canPayL(p)&&!canPayAutoL(it.obj.value)){ logEvent("灵石不足（可自动以高品折低品支付，或先至「灵石兑换」低换高凑齐），无法购买「"+it.obj.name+"」。",'warn'); return; } if(it.kind==="skill"){ if((S.skills||[]).includes(entry.id)){ logEvent("已习得「"+it.obj.name+"」，无需重复购买",'dim'); return; } const rEl=S.root?rootSpellElems(S.root):[]; if(!rEl.includes(it.obj.elem)){ logEvent("「"+it.obj.name+"」属"+it.obj.elem+"灵根，与自身灵根（"+(S.root?S.root.name:"未定")+"）不符，无法修炼",'warn'); return; } if(!payL(p)) payAutoL(it.obj.value); entry.stock--; S.skills.push(entry.id); logEvent("购得并习得「"+it.obj.name+"」（"+it.obj.elem+"·"+(it.obj.type==="shen"?"身法":"灵根法术")+"）· 可至战前技能槽装备",'sys','trade'); sound(520,.15); save(); render(); return; } if(it.kind==="book"){ if(!payL(p)) payAutoL(it.obj.value); entry.stock--; S.books.push({sid:it.obj.bookSid,lv:it.obj.bookLv||1}); logEvent("于坊市购得兽诀「"+it.obj.name+"」",'sys','trade'); sound(520,.15); save(); render(); return; } if(!payL(p)) payAutoL(it.obj.value); entry.stock--; if(it.kind==="mat"){ S.mats[entry.id]=(S.mats[entry.id]||0)+1; } else if(isEquip(entry.id)){ S.equip.push(newEquip(entry.id)); dexMark(entry.id); } else { S.tres[entry.id]=(S.tres[entry.id]||0)+1; dexMark(entry.id); } logEvent("于坊市购入「"+it.obj.name+"」（-"+priceLText(p)+"）",'sys','trade'); sound(520,.15); save(); render(); }/* ============ 拍卖会（坊市子项）============ */
 let shopCat="shop"; // "shop" 坊市 / "auction" 拍卖会
 function auctionPool(minR,maxR){
   const a=[];
@@ -1316,7 +1316,7 @@ function settleAuction(now){
     if(en.bidder==="player"){
       if(it){ if(it.kind==="mat") S.mats[en.id]=(S.mats[en.id]||0)+1; else if(it.kind==="skill"){ const rq=S.root?rootSpellElems(S.root):[]; if(rq.includes(it.obj.elem)){ if(!S.skills.includes(en.id)) S.skills.push(en.id); logEvent("拍卖拍得技能「"+it.obj.name+"」并习得",'sys','trade'); } else { addL(splitPriceL(en.pPaid||0)); refund+=(en.pPaid||0); logEvent("「"+it.obj.name+"」属"+it.obj.elem+"灵根，与本灵根不符，未能习得（已退还 "+fmt(en.pPaid||0)+" 下品灵石）",'warn','trade'); } } // v31.10 技能拍得直接习得
         else if(it.kind==="book"){ S.books.push({sid:it.obj.bookSid,lv:it.obj.bookLv||1}); }
-        else if(it.kind==="gong"){ S.tres[en.id]=(S.tres[en.id]||0)+1; } else if(isEquip(en.id)){ S.equip.push(newEquip(en.id)); } else { S.tres[en.id]=(S.tres[en.id]||0)+1; } }
+        else if(it.kind==="gong"){ S.tres[en.id]=(S.tres[en.id]||0)+1; dexMark(en.id); } else if(isEquip(en.id)){ S.equip.push(newEquip(en.id)); } else { S.tres[en.id]=(S.tres[en.id]||0)+1; dexMark(en.id); } }
       won++; if(it) logEvent("拍卖成交：以 "+fmt(en.bid)+" 下品灵石拍得「"+it.obj.name+"」",'sys','trade');
     } else if(en.bidder==="npc"){
       if(en.pPaid>0){ addL(splitPriceL(en.pPaid)); refund+=en.pPaid; }
