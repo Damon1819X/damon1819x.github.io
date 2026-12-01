@@ -3,13 +3,15 @@
    ================================================================ */
 let suppressSave=false;
 let S=null;
+/* 图鉴点亮：记录"曾经获得过"的物品/装备/蛋/灵兽，用掉或卖出后图鉴仍保留 */
+function dexMark(id){ if(!id||!S) return; S.dex=S.dex||{}; if(!S.dex[id]) S.dex[id]=1; }
 function newState(){
   return {
     version:VERSION, root:null, freeRolls:CFG.freeRerolls, paidRolls:0,
     realm:0, peakRealm:0, essence:0, lifetime:0, clicks:0, dao:0, daoTotal:0, hp:100, hpMax:100,
     stoneL:0, stoneM:0, stoneH:0, stoneT:0, stoneG:0,
     fa:FAC.map(()=>0), ups:Object.fromEntries(UPS.map(u=>[u.id,0])),
-    mats:{}, tres:{}, collect:{}, collectZone:{beast:"外",ore:"外",herb:"外"}, equip:[], equipped:{}, uid:0, servants:[{lv:"丁",task:null,prog:0,curR:null}], pets:[], eggs:[], hatch:[null], hatchSlots:1, petEss:0, petActive:[], petDex:{}, petGuide:false, petV31:false, gongs:["yj"], activeGong:"yj", slots:null,
+    mats:{}, tres:{}, collect:{}, collectZone:{beast:"外",ore:"外",herb:"外"}, equip:[], equipped:{}, uid:0, dex:{}, servants:[{lv:"丁",task:null,prog:0,curR:null}], pets:[], eggs:[], hatch:[null], hatchSlots:1, petEss:0, petActive:[], petDex:{}, petGuide:false, petV31:false, gongs:["yj"], activeGong:"yj", slots:null,
     shen:[], shenProd:0, shenBreak:0, shenCrit:0, shenOffline:0, shenDaoProd:0,
     ach:[], achGot:{}, achPending:[], log:[], ascensions:0, yunning:false, critBoost:false, buffs:{}, buffWarned:{}, buffEnded:{}, cycle:null, shop:{list:[],until:0}, lastSaved:Date.now(), avatar:null, avatarUses:0,
     settings:{theme:"dark",lang:"zh"},
@@ -18,7 +20,7 @@ function newState(){
 function normalizeState(){
   S.fa=(S.fa||FAC.map(()=>0)); while(S.fa.length<FAC.length)S.fa.push(0);
   S.achGot=S.achGot||{}; S.achPending=S.achPending||[]; S.buffWarned=S.buffWarned||{}; S.buffEnded=S.buffEnded||{};
-  S.mats=S.mats||{}; S.tres=S.tres||{}; S.collect=S.collect||{};
+  S.mats=S.mats||{}; S.tres=S.tres||{}; S.collect=S.collect||{}; S.dex=S.dex||{};
   S.equip=S.equip||[]; S.equipped=S.equipped||{}; S.uid=S.uid||0;
   if(!S.avatar || !LIHUI.some(x=>x.id===S.avatar)) S.avatar=null; // 旧档缺省：装备页按默认立绘显示
   S.avatarUses=(S.avatarUses||0); // 装备页形象更换：免费 5 次，之后每次 50 上品灵石
@@ -66,6 +68,13 @@ function normalizeState(){
     if(it.apt==null){ const _b=NEW_BEAS_BY_ID[it.id]||{rarity:1}; it.apt=Math.max(20,Math.min(100,40+(_b.rarity||1)*4)); }
     if(typeof petEnsure==="function") petEnsure(it); });
   S.pets.forEach(it=>{ it.sat=it.sat===undefined?80:Math.max(0,Math.min(100,it.sat)); it.int=it.int===undefined?80:Math.max(0,Math.min(100,it.int)); it.lastFeedAt=it.lastFeedAt||Date.now(); });
+  /* 图鉴回填：旧档已持有的装备/成品/蛋/灵兽直接点亮，避免老存档图鉴全灰 */
+  S.dex=S.dex||{};
+  (S.equip||[]).forEach(it=>{ if(it&&it.id) dexMark(it.id); });
+  for(const k in S.tres){ if((S.tres[k]||0)>0) dexMark(k); }
+  (S.eggs||[]).forEach(e=>{ if(e&&e.id) dexMark(e.id); });
+  for(const k in S.petDex){ dexMark(k); }
+  (S.hatch||[]).forEach(h=>{ if(h&&h.id) dexMark(h.id); });
 
   for(const k in S.collect){ if(!["beast","ore","herb"].includes(k)) delete S.collect[k]; }
   S.ups=S.ups||Object.fromEntries(UPS.map(u=>[u.id,0]));
