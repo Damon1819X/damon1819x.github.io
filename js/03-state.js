@@ -63,7 +63,8 @@ function normalizeState(){
   S.petItems=S.petItems||{lock:0,wash:0}; S.petItems.lock=S.petItems.lock||0; S.petItems.wash=S.petItems.wash||0;
   (S.pets||[]).forEach(it=>{ it.skills=Array.isArray(it.skills)?it.skills.filter(x=>x&&PET_SKILL_BY_ID[x.sid]):[];
     it.locks=Array.isArray(it.locks)?it.locks:[]; it.pity=Array.isArray(it.pity)?it.pity:[];
-    if(it.apt==null){ const _b=NEW_BEAS_BY_ID[it.id]||{rarity:1}; it.apt=Math.max(20,Math.min(100,40+(_b.rarity||1)*4)); } });
+    if(it.apt==null){ const _b=NEW_BEAS_BY_ID[it.id]||{rarity:1}; it.apt=Math.max(20,Math.min(100,40+(_b.rarity||1)*4)); }
+    if(typeof petEnsure==="function") petEnsure(it); });
   S.pets.forEach(it=>{ it.sat=it.sat===undefined?80:Math.max(0,Math.min(100,it.sat)); it.int=it.int===undefined?80:Math.max(0,Math.min(100,it.int)); it.lastFeedAt=it.lastFeedAt||Date.now(); });
 
   for(const k in S.collect){ if(!["beast","ore","herb"].includes(k)) delete S.collect[k]; }
