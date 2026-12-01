@@ -101,7 +101,7 @@ function gameTick(now){
   // 制造完成
   if(S.making && Date.now()>=S.making.end){
     const rid=S.making.rId, r=REC_BY_ID[rid]; S.making=null;
-    if(r){ if(isEquip(r.id)){ S.equip.push(newEquip(r.id)); } else { S.tres[rid]=(S.tres[rid]||0)+1; } sound(660,.2); logEvent("炼成「"+r.name+"」",'sys'); banner("炼成「"+r.name+"」"); }
+    if(r){ if(isEquip(r.id)){ S.equip.push(newEquip(r.id)); } else { S.tres[rid]=(S.tres[rid]||0)+1; dexMark(rid); } sound(660,.2); logEvent("炼成「"+r.name+"」",'sys'); banner("炼成「"+r.name+"」"); }
     // 循环制造续作：目标未达成且材料足够则自动下一炉，否则停止
     if(S.cycle && !S.yunning){
       const cr=REC_BY_ID[S.cycle.rId];
@@ -136,7 +136,7 @@ function gameTick(now){
       if(!s.curR || !pool.some(p=>p.id===s.curR.id)) s.curR=pool[Math.floor(Math.random()*pool.length)];
       const r=s.curR, iv=craftTime(r)/eff;
       s.prog+=dt;
-      while(s.prog>=iv){ s.prog-=iv; s.curR=null; for(const k in r.need) S.mats[k]-=r.need[k]; if(isEquip(r.id)){ S.equip.push(newEquip(r.id)); logEvent((LV_NM[s.lv]||s.lv)+"傀炼制出「"+r.name+"」",'sys','craft'); } else { S.tres[r.id]=(S.tres[r.id]||0)+1; logEvent((LV_NM[s.lv]||s.lv)+"傀制成「"+r.name+"」×1",'sys','craft'); } svProduced=true; }
+      while(s.prog>=iv){ s.prog-=iv; s.curR=null; for(const k in r.need) S.mats[k]-=r.need[k]; if(isEquip(r.id)){ S.equip.push(newEquip(r.id)); logEvent((LV_NM[s.lv]||s.lv)+"傀炼制出「"+r.name+"」",'sys','craft'); } else { S.tres[r.id]=(S.tres[r.id]||0)+1; dexMark(r.id); logEvent((LV_NM[s.lv]||s.lv)+"傀制成「"+r.name+"」×1",'sys','craft'); } svProduced=true; }
     }
   });
   if(svProduced && (activeTab==="pu"||activeTab==="xu")) renderTab(); // v30.7.6 须弥空间页同步刷新
