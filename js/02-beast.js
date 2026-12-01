@@ -407,7 +407,7 @@ function maybeDropEgg(area, floor){
 }
 function addEgg(id){
   const ed=EGG_BY_ID[id]; if(!ed) return;
-  S.eggs.push({uid:++S.uid, id, warm:0});
+  S.eggs.push({uid:++S.uid, id, warm:0}); dexMark(id);
   logEvent("获得「"+ed.name+"」×1（可前往灵兽页孵化）",'sys');
   banner("获得 "+ed.name);
 }
@@ -441,7 +441,7 @@ function hatchDone(slot){
     apt:Math.max(20,Math.min(100, 40+(nb.rarity||1)*4+(band==="圣"?5:0)+Math.round((Math.random()*2-1)*8)))};
   petQualRoll(it); it.pts=petDefaultPts(it);
   S.pets.push(it);
-  if(!S.petDex[nb.id]) S.petDex[nb.id]=1;
+  if(!S.petDex[nb.id]) S.petDex[nb.id]=1; dexMark(nb.id);
   if(S.petActive.length<petCap()) S.petActive.push(it.uid);
   logEvent("「"+ed.name+"」破壳，孵化出「"+nb.name+"」（"+(band==="凡"?"凡品":band==="灵"?"灵品":"圣品")+" · 稀"+nb.rarity+"）"+(full?"（满温养：初始饱食/亲密+20）":""),'sys');
   banner("孵化出 "+nb.name); sound(660,.18); showHatchFx(ed.id,nb,band,full); save(); renderTab();
